@@ -26,6 +26,7 @@ _mailbox_run_build_command() {
     --automap
     --syncinternaldates
     --nofoldersizes
+    --noreleasecheck
   )
 
   if [[ -n "${PORT1:-}" ]]; then mailbox_run_command_ref+=(--port1 "$PORT1"); fi

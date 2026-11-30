@@ -76,7 +76,7 @@ test_successful_mailbox_run() {
   [[ "$(<"${SYNC_JOB_STATE_DIR}/last_success_at")" =~ ^[0-9]+$ ]] \
     || fail "successful run should record its completion time"
   local expected_args
-  expected_args=$'--host1\nimap.source.test\n--user1\nsource@example.test\n--passfile1\nsource-password\n--host2\nimap.destination.test\n--user2\ndestination@example.test\n--passfile2\ndestination-password\n--automap\n--syncinternaldates\n--nofoldersizes\n--ssl1\n--ssl2'
+  expected_args=$'--host1\nimap.source.test\n--user1\nsource@example.test\n--passfile1\nsource-password\n--host2\nimap.destination.test\n--user2\ndestination@example.test\n--passfile2\ndestination-password\n--automap\n--syncinternaldates\n--nofoldersizes\n--noreleasecheck\n--ssl1\n--ssl2'
   assert_equal "$expected_args" "$(<"$FAKE_IMAPSYNC_ARGS")" "minimal adapter arguments"
   grep -Fq "imapsync finished successfully." "${fixture_dir}/run.log" \
     || fail "successful run should be logged"
@@ -92,13 +92,13 @@ test_optional_configuration_reaches_adapter() {
   FOLDER_FILTER=INBOX
   MAXAGE_DAYS=30
   DRY_RUN=true
-  IMAPSYNC_EXTRA_ARGS="--delete2 --expunge2"
+  IMAPSYNC_EXTRA_ARGS="--delete2 --expunge2 --releasecheck"
   export PORT1 PORT2 SSL1 AUTHMECH1 AUTHMECH2 FOLDER_FILTER MAXAGE_DAYS DRY_RUN IMAPSYNC_EXTRA_ARGS
 
   mailbox_run_execute > "${fixture_dir}/run.log"
 
   local expected_args
-  expected_args=$'--host1\nimap.source.test\n--user1\nsource@example.test\n--passfile1\nsource-password\n--host2\nimap.destination.test\n--user2\ndestination@example.test\n--passfile2\ndestination-password\n--automap\n--syncinternaldates\n--nofoldersizes\n--port1\n1143\n--port2\n2993\n--ssl2\n--authmech1\nLOGIN\n--authmech2\nXOAUTH2\n--folder\nINBOX\n--maxage\n30\n--dry\n--delete2\n--expunge2'
+  expected_args=$'--host1\nimap.source.test\n--user1\nsource@example.test\n--passfile1\nsource-password\n--host2\nimap.destination.test\n--user2\ndestination@example.test\n--passfile2\ndestination-password\n--automap\n--syncinternaldates\n--nofoldersizes\n--noreleasecheck\n--port1\n1143\n--port2\n2993\n--ssl2\n--authmech1\nLOGIN\n--authmech2\nXOAUTH2\n--folder\nINBOX\n--maxage\n30\n--dry\n--delete2\n--expunge2\n--releasecheck'
   assert_equal "$expected_args" "$(<"$FAKE_IMAPSYNC_ARGS")" "optional adapter arguments"
   [[ "$(<"${SYNC_JOB_STATE_DIR}/last_status")" == dry_run ]] || fail "dry run status missing"
   [[ ! -f "${SYNC_JOB_STATE_DIR}/last_success_at" ]] || fail "dry run recorded real success"

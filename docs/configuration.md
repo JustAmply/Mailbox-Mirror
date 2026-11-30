@@ -167,6 +167,10 @@ when multiple sources share destination folders or destination-only mail must st
 additive mode, independently of `ALLOW_DELETIONS`. It splits on whitespace; use
 the dedicated folder settings for names containing spaces.
 
+Mailbox Mirror disables imapsync's upstream release lookup during syncs. The
+adapter version comes from the container image. To enable the upstream lookup,
+add `--releasecheck` to `IMAPSYNC_EXTRA_ARGS`.
+
 Normal message identification avoids UID-cache-related duplicates after container
 replacement, including messages previously copied in UID mode. An explicit
 `--useuid` override requires managing a persistent cache. Existing duplicates are
