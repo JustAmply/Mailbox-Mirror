@@ -174,7 +174,8 @@ add `--releasecheck` to `IMAPSYNC_EXTRA_ARGS`.
 In additive mode, repeated runs can skip a message scan when the last comparison
 found every source message and flag in the destination and both servers report
 the same IMAP change markers as before. Both servers must support CONDSTORE and
-include persistent modification sequences in their regular SELECT responses.
+include persistent modification sequences in their SELECT responses. Mailbox
+Mirror requests CONDSTORE on servers that advertise ENABLE.
 Folder checkpoints live in the sync state directory alongside the run
 status. The log shows matched and destination-only counts per unchanged folder.
 Detailed imapsync comparisons describe the folders scanned in that run. Age

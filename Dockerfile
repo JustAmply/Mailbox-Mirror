@@ -11,14 +11,18 @@ FROM runtime AS adapter
 
 RUN apt-get update && apt-get install -y --no-install-recommends patch
 COPY docker/imapsync-checkpoints.patch /tmp/imapsync-checkpoints.patch
+COPY docker/imapclient-fetch.patch /tmp/imapclient-fetch.patch
 COPY docker/MailboxMirror/ /usr/local/lib/mailbox-mirror/MailboxMirror/
-RUN patch --batch --fuzz=0 /usr/bin/imapsync /tmp/imapsync-checkpoints.patch \
+RUN mkdir -p /usr/local/lib/mailbox-mirror/Mail \
+    && cp "$(perl -MMail::IMAPClient -e 'print $INC{"Mail/IMAPClient.pm"}')" /usr/local/lib/mailbox-mirror/Mail/IMAPClient.pm \
+    && patch --batch --fuzz=0 /usr/local/lib/mailbox-mirror/Mail/IMAPClient.pm /tmp/imapclient-fetch.patch \
+    && patch --batch --fuzz=0 /usr/bin/imapsync /tmp/imapsync-checkpoints.patch \
     && perl -c /usr/bin/imapsync
 
 FROM runtime
 
 COPY --from=adapter /usr/bin/imapsync /usr/bin/imapsync
-COPY --from=adapter /usr/local/lib/mailbox-mirror/MailboxMirror/ /usr/local/lib/mailbox-mirror/MailboxMirror/
+COPY --from=adapter /usr/local/lib/mailbox-mirror/ /usr/local/lib/mailbox-mirror/
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/run-imapsync.sh /usr/local/bin/run-imapsync.sh

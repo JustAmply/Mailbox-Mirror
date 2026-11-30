@@ -80,12 +80,6 @@ def main():
             append(client, "INBOX", "inbox-read", "(\\Seen)")
             append(client, "Projects", "project", "(\\Flagged)")
             append(client, "Projects/Archive", "archive", "(\\Seen \\Answered)")
-    elif action == "enable-modseq":
-        # Dovecot starts tracking mod-sequences when a client first requests them.
-        with mailbox("localhost") as client:
-            check(client.enable("CONDSTORE"))
-            for folder in FOLDERS:
-                check(client.select(quoted_folder(folder), readonly=True))
     elif action in ("verify", "verify-additive"):
         source = snapshot("source")
         destination = snapshot("destination")

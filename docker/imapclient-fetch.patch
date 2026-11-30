@@ -1,0 +1,19 @@
+--- IMAPClient.pm
++++ IMAPClient.pm
+@@ -2328,8 +2328,15 @@
+         # - rt#115726: Uid and $entry->{UID} not set, ignore unsolicited data
+         if ( $self->Uid ) {
+             if ( $entry->{UID} ) {
+-                $uids->{ $entry->{UID} } = $entry;
++                my $uid = $entry->{UID};
+                 delete $entry->{UID} unless $asked_for_uid;
++                if (exists $entry->{MODSEQ} && ref $uids->{$uid} eq 'HASH') {
++                    # A flag notification may follow a full FETCH for this UID.
++                    @{ $uids->{$uid} }{ keys %$entry } = values %$entry;
++                }
++                else {
++                    $uids->{$uid} = $entry;
++                }
+             }
+             else {
+                 $self->_debug("ignoring unsolicited response: $l");

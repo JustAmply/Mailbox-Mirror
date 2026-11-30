@@ -1,10 +1,11 @@
 --- imapsync
 +++ imapsync
-@@ -1038,6 +1038,9 @@
+@@ -1037,7 +1037,10 @@
+ use IO::Tee ;
  use IPC::Open3 'open3' ;
  #use locale ;
- use Mail::IMAPClient 3.30 ;
 +use lib '/usr/local/lib/mailbox-mirror' ;
+ use Mail::IMAPClient 3.30 ;
 +use MailboxMirror::FolderCheckpoints ;
 +use MailboxMirror::IMAPClient ;
  use MIME::Base64 ;

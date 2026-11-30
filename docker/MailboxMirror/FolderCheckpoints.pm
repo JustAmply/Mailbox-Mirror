@@ -15,6 +15,10 @@ sub new {
     return unless $sync->{imap1}->has_capability('CONDSTORE')
         && $sync->{imap2}->has_capability('CONDSTORE');
 
+    for my $imap ($sync->{imap1}, $sync->{imap2}) {
+        $imap->_imap_command('ENABLE CONDSTORE') if $imap->has_capability('ENABLE');
+    }
+
     my $prior = {};
     if (open my $input, '<', $file) {
         local $/;
@@ -30,7 +34,7 @@ sub new {
 
 sub _select_revision {
     my ($response) = @_;
-    # Use the normal SELECT response so the transfer session keeps its FETCH format.
+    # Keep both the message count and UID state alongside the server's mod-sequence.
     my $reply = join "\n", @$response;
     return if $reply =~ /^\* OK \[NOMODSEQ\]/mi;
 

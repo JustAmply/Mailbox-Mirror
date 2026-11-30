@@ -86,16 +86,12 @@ verify_mailboxes() {
 start_run "--useuid"
 finish_run
 verify_mailboxes
-start_run
-finish_run
-verify_mailboxes
 
-# Keep checkpoints across adapter containers, as on a mounted state volume.
-docker exec "$source_container" python3 /test/mailbox.py enable-modseq
-docker exec "$destination_container" python3 /test/mailbox.py enable-modseq
+# Let the adapter activate CONDSTORE and persist checkpoints on a mounted state volume.
 run_options=(--mount "type=volume,source=${checkpoint_volume},target=/var/lib/imapsync")
 start_run
 finish_run 0 true
+verify_mailboxes
 start_run
 finish_run 3 false
 echo "ok - unchanged folders skip message scans and the search compatibility check"

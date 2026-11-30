@@ -38,6 +38,6 @@ the published image, so `docker compose up -d` alone does not test local changes
 GitHub Actions runs these checks on pull requests, `main` and `codex/**` pushes.
 Only `main` publishes images. Feature-branch pushes do not replace `latest`.
 
-The adapter build applies `docker/imapsync-checkpoints.patch` to the pinned
-imapsync source and checks its Perl syntax. Recheck the patch and run the IMAP
-suite when updating the base image.
+The adapter build patches the pinned imapsync source and its private copy of
+Mail::IMAPClient, then checks the adapter's Perl syntax. Recheck both patches and
+run the IMAP suite when updating the base image.
