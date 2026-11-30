@@ -98,13 +98,13 @@ def main():
             destination["INBOX"].remove(extras[0])
         assert source == destination, "Source and destination contents, flags or internal dates differ"
         print("ok - real IMAP contents, folders, flags, dates and duplicate-free repeat")
-    elif action in ("change-flags", "clear-flags"):
+    elif action == "change-flags":
+        folder, identifier = sys.argv[2:] or ("INBOX", "inbox-unread")
         with mailbox("localhost") as client:
-            check(client.select(quoted_folder("INBOX")))
-            uid = check(client.uid("search", None, "HEADER", "Message-ID", "inbox-unread"))[0]
+            check(client.select(quoted_folder(folder)))
+            uid = check(client.uid("search", None, "HEADER", "Message-ID", identifier))[0]
             assert uid, "Seed message missing"
-            flags = "(\\Seen \\Flagged)" if action == "change-flags" else "()"
-            check(client.uid("store", uid, "FLAGS.SILENT", flags))
+            check(client.uid("store", uid, "FLAGS.SILENT", "(\\Seen \\Flagged)"))
     elif action == "seed-recovery":
         with mailbox("localhost") as client:
             for index in range(12):

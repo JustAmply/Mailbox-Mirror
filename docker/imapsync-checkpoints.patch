@@ -19,7 +19,33 @@
  #
  # Folder stuff
  #
-@@ -2578,6 +2583,7 @@
+@@ -2497,7 +2502,7 @@
+         myprint( "Host1: will not syncing empty folders on host1. Use --noskipemptyfolders to create them anyway on host2\n") ;
+ }
+ 
+-if ( $sync->{ checknoabletosearch } )
++my $check_search = sub
+ {
+         myprint( "Checking SEARCH ALL works on both accounts. To avoid that check, use --nochecknoabletosearch\n" ) ;
+         my $check1 = checknoabletosearch( $sync, $sync->{ imap1 }, 'INBOX', 'Host1' ) ;
+@@ -2513,7 +2518,15 @@
+         {
+                 myprint( "Good! SEARCH ALL works on both accounts.\n" ) ;
+         }
+-}
++};
++
++# A checkpoint hit needs SELECT metadata only. Probe SEARCH ALL before the
++# first message scan, even if earlier folders in this run were unchanged.
++my $defer_search_check = $sync->{ checknoabletosearch }
++        && $folder_checkpoints && $folder_checkpoints->has_checkpoints(  )
++        && !$sync->{ skipemptyfolders } && !$sync->{ foldersizesbyselect }
++        && !$sync->{ foldersizes } && !$sync->{ foldersizesatend } ;
++$check_search->(  ) if $sync->{ checknoabletosearch } and not $defer_search_check ;
+ 
+ if ( $sync->{ foldersizesbyselect } )
+ {
+@@ -2578,6 +2591,7 @@
  
          # host1 can not be fetched read only, select is needed because of expunge.
          select_folder( $sync, $sync->{ imap1 }, $h1_fold, 'Host1' ) or next FOLDER ;
@@ -27,7 +53,7 @@
  
          debugsleep( $sync ) ;
  
-@@ -2663,6 +2669,25 @@
+@@ -2663,6 +2677,40 @@
  
          if ( ! reconnect_12_if_needed( $sync ) ) { last FOLDER ; }
  
@@ -47,13 +73,28 @@
 +                        next FOLDER ;
 +                }
 +        }
++        if ( $defer_search_check )
++        {
++                $defer_search_check = 0 ;
++                $check_search->(  ) ;
++                # The probe selects INBOX. Restore both folders before using them.
++                select_folder( $sync, $sync->{ imap1 }, $h1_fold, 'Host1' ) or next FOLDER ;
++                $source_select = [ $sync->{ imap1 }->Results(  ) ] ;
++                select_folder( $sync, $sync->{ imap2 }, $h2_fold, 'Host2' ) or next FOLDER ;
++                @select_results = $sync->{ imap2 }->Results(  ) ;
++                $h1_msgs_nb_from_select = count_from_select( @$source_select ) ;
++                $h2_fold_nb_messages = count_from_select( @select_results ) ;
++                $sync->{ permanentflags2 } = permanentflags( $sync, @select_results ) ;
++                $revision = $folder_checkpoints->revision( $h1_fold, $h2_fold,
++                        $source_select, \@select_results, $sync->{ permanentflags2 } ) if defined $revision ;
++        }
 +        my $all_source_matched = 1 ;
 +        my $bytes_skipped_before = $sync->{ total_bytes_skipped } ;
 +        $sync->{ mailbox_mirror_flag_diff } = 0 ;
  
          if ( ! defined $h1_msgs_nb )
          {
-@@ -3060,6 +3085,7 @@
+@@ -3060,6 +3108,7 @@
                          and ( not ( exists $sync->{ h2_folders_of_md5 }->{ $m_id } )
                                or not $sync->{ skipcrossduplicates } ) )
                  {
@@ -61,7 +102,7 @@
                          # copy
                          my $h2_msg = copy_message( $sync, $h1_msg, $h1_fold, $h2_fold, $h1_fir_ref, $cache_dir ) ;
                          if ( $h2_msg and $sync->{ delete1 } and not $sync->{ expungeaftereach } )
-@@ -3194,6 +3220,16 @@
+@@ -3194,6 +3243,16 @@
                  myprint( "Host2: Expunging folder $h2_fold $sync->{ dry_message }\n"  ) ;
                  if ( ! $sync->{ dry } ) { $sync->{ imap2 }->expunge(  ) } ;
          }
@@ -78,7 +119,7 @@
          $sync->{ debug } and myprint( 'Time: ', timenext( $sync ), " s\n"  ) ;
  }
  
-@@ -3248,6 +3284,7 @@
+@@ -3248,6 +3307,7 @@
  }
  else
  {
@@ -86,7 +127,7 @@
          exit_clean( $sync, $EX_OK ) ;
  }
  
-@@ -7320,7 +7357,7 @@
+@@ -7320,7 +7380,7 @@
          my @h1_flags = sort split(q{ }, $h1_flags );
          my @h2_flags = sort split(q{ }, $h2_flags );
          my $diff = compare_lists( \@h1_flags, \@h2_flags );
@@ -95,7 +136,7 @@
          $diff and ( $mysync->{ debug } or $mysync->{ debugflags } )
                and myprint( "Host2: flags msg $h2_fold/$h2_msg replacing h2 flags( $h2_flags ) with h1 flags( $h1_flags )\n" ) ;
  
-@@ -16863,8 +16900,15 @@
+@@ -16863,8 +16923,15 @@
                  bytes_display_string_bin( $bytes_end_diff ) ) ;
          }
  

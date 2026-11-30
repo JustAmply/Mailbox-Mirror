@@ -46,6 +46,11 @@ sub _select_revision {
     return join '/', @values;
 }
 
+sub has_checkpoints {
+    my ($self) = @_;
+    return scalar keys %{$self->{prior}};
+}
+
 sub revision {
     my ($self, $source, $destination, $source_select, $destination_select, $flags) = @_;
     my $source_revision = _select_revision($source_select);

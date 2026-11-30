@@ -51,18 +51,27 @@ start_run() {
 }
 
 finish_run() {
+  local expected_unchanged="${1:-}" expected_search_check="${2:-}"
   local exit_code
   exit_code="$(timeout 120 docker wait "$run_container")"
   if [[ "$exit_code" != "0" ]]; then
     echo "not ok - real IMAP mailbox run exited with ${exit_code}" >&2
     return 1
   fi
-  if [[ -n "${1:-}" ]]; then
+  if [[ -n "$expected_unchanged" ]]; then
     local output unchanged
     output="$(docker logs "$run_container")"
     unchanged="$(grep -c '^Folder unchanged:' <<< "$output" || true)"
-    if [[ "$unchanged" != "$1" ]]; then
-      echo "not ok - expected $1 unchanged folders, got $unchanged" >&2
+    if [[ "$unchanged" != "$expected_unchanged" ]]; then
+      echo "not ok - expected $expected_unchanged unchanged folders, got $unchanged" >&2
+      return 1
+    fi
+    local search_checked=false
+    if [[ "$output" == *"Checking SEARCH ALL works on both accounts."* ]]; then
+      search_checked=true
+    fi
+    if [[ -n "$expected_search_check" && "$search_checked" != "$expected_search_check" ]]; then
+      echo "not ok - SEARCH ALL compatibility check was $search_checked, expected $expected_search_check" >&2
       return 1
     fi
   fi
@@ -86,26 +95,26 @@ docker exec "$source_container" python3 /test/mailbox.py enable-modseq
 docker exec "$destination_container" python3 /test/mailbox.py enable-modseq
 run_options=(--mount "type=volume,source=${checkpoint_volume},target=/var/lib/imapsync")
 start_run
-finish_run 0
+finish_run 0 true
 start_run
-finish_run 3
-echo "ok - unchanged folders skip message scans after a complete match"
+finish_run 3 false
+echo "ok - unchanged folders skip message scans and the search compatibility check"
 
 run_options+=(--env DRY_RUN=true)
 start_run
 finish_run 0
 run_options=(--mount "type=volume,source=${checkpoint_volume},target=/var/lib/imapsync")
 
-docker exec "$source_container" python3 /test/mailbox.py change-flags
+docker exec "$source_container" python3 /test/mailbox.py change-flags Projects project
 start_run
-finish_run 2
+finish_run 2 true
 verify_mailboxes
 
 start_run
 finish_run 2
 start_run
 finish_run 3
-docker exec "$destination_container" python3 /test/mailbox.py clear-flags
+docker exec "$destination_container" python3 /test/mailbox.py change-flags
 start_run
 finish_run 2
 verify_mailboxes
