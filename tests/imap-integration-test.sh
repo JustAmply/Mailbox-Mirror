@@ -134,6 +134,12 @@ finish_run
 verify_mailboxes
 echo "ok - real IMAP recovery after an interrupted transfer"
 
+docker exec "$destination_container" python3 /test/mailbox.py replace-inbox-flags
+start_run
+finish_run
+verify_mailboxes
+echo "ok - bulk flag reconciliation restores distinct flag sets and clears removed flags"
+
 docker exec "$destination_container" python3 /test/mailbox.py seed-destination-only
 run_options=(--mount "type=volume,source=${checkpoint_volume},target=/var/lib/imapsync")
 start_run

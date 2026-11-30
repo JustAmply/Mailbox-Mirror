@@ -154,7 +154,17 @@
  
          if ( ! defined $h1_msgs_nb )
          {
-@@ -3060,6 +3112,7 @@
+@@ -3044,6 +3096,9 @@
+         if ( ! reconnect_12_if_needed( $sync ) ) { last FOLDER ; }
+ 
+         my @h1_msgs_to_delete ;
++        # Queue flag changes only for the standard additive adapter run.
++        my $flag_updates = length( $ENV{ MAILBOX_MIRROR_CHECKPOINT_FILE } // q{} )
++                && $sync->{ imap2 }->Uid(  ) ? {} : undef ;
+         MESS: foreach my $m_id (@h1_hash_keys_sorted_by_uid) {
+                 abortifneeded( $sync ) ;
+ 		if ( ! reconnect_12_if_needed( $sync ) ) { last FOLDER ; }
+@@ -3060,6 +3115,7 @@
                          and ( not ( exists $sync->{ h2_folders_of_md5 }->{ $m_id } )
                                or not $sync->{ skipcrossduplicates } ) )
                  {
@@ -162,7 +172,25 @@
                          # copy
                          my $h2_msg = copy_message( $sync, $h1_msg, $h1_fold, $h2_fold, $h1_fir_ref, $cache_dir ) ;
                          if ( $h2_msg and $sync->{ delete1 } and not $sync->{ expungeaftereach } )
-@@ -3194,6 +3247,16 @@
+@@ -3121,7 +3177,8 @@
+                         my $h2_msg  = $h2_hash{$m_id}{'m'};
+                         if ( $sync->{ resyncflags } )
+                         {
+-                                sync_flags_fir( $sync, $h1_fold, $h1_msg, $h2_fold, $h2_msg, $h1_fir_ref, $h2_fir_ref ) ;
++                                sync_flags_fir( $sync, $h1_fold, $h1_msg, $h2_fold, $h2_msg,
++                                        $h1_fir_ref, $h2_fir_ref, $flag_updates ) ;
+                         }
+                         # Good
+                         my $h2_size = $h2_hash{$m_id}{'s'};
+@@ -3142,6 +3199,7 @@
+                 }
+         }
+         # END MESS: loop
++        flush_flag_updates( $sync, $h2_fold, $flag_updates ) if $flag_updates ;
+ 
+         # @h1_msgs_in_cache are already synced too.
+         delete_message_on_host1( $sync, $h1_fold, $sync->{ expunge1 }, @h1_msgs_to_delete, @h1_msgs_in_cache ) ;
+@@ -3194,6 +3252,16 @@
                  myprint( "Host2: Expunging folder $h2_fold $sync->{ dry_message }\n"  ) ;
                  if ( ! $sync->{ dry } ) { $sync->{ imap2 }->expunge(  ) } ;
          }
@@ -179,7 +207,7 @@
          $sync->{ debug } and myprint( 'Time: ', timenext( $sync ), " s\n"  ) ;
  }
  
-@@ -3248,6 +3311,7 @@
+@@ -3248,6 +3316,7 @@
  }
  else
  {
@@ -187,7 +215,7 @@
          exit_clean( $sync, $EX_OK ) ;
  }
  
-@@ -4785,7 +4849,12 @@
+@@ -4785,7 +4854,12 @@
          #     datamash_file_op_index G_Host1_Nb_folders.txt  perc:98 4  %16.1f 
          if ( ! defined $mysync->{ checkselectable } )
          {
@@ -201,7 +229,7 @@
                  {
                          $mysync->{ checkselectable } = 1 ;
                  }
-@@ -6544,7 +6613,7 @@
+@@ -6544,7 +6618,7 @@
  
  sub automap 
  { 
@@ -210,7 +238,7 @@
  
          if ( $mysync->{ automap } )
          {
-@@ -6556,8 +6625,8 @@
+@@ -6556,8 +6630,8 @@
                  return ;
          }
  
@@ -221,7 +249,7 @@
  
          build_possible_special( $mysync ) ;
          build_guess_special( $mysync ) ;
-@@ -6743,7 +6812,7 @@
+@@ -6743,7 +6817,7 @@
  
  sub special_from_folders_hash
  {
@@ -230,7 +258,7 @@
          my %special = (  ) ;
  
          if ( ! defined $imap  ) { return ; }
-@@ -6754,7 +6823,7 @@
+@@ -6754,7 +6828,7 @@
                  errors_incr( $mysync, $error ) ;
                  return( \%special ) ; # empty hash ref
          }
@@ -239,16 +267,100 @@
          foreach my $fhash (@{ $folders_hash } ) {
                          my @special =  grep { /\\(?:All|Archive|Drafts|Flagged|Junk|Sent|Trash)/x } @{ $fhash->{attrs} }  ;
                          if ( @special ) {
-@@ -7320,7 +7389,7 @@
+@@ -7265,7 +7339,7 @@
+ 
+ sub sync_flags_fir 
+ {
+-        my ( $mysync, $h1_fold, $h1_msg, $h2_fold, $h2_msg, $h1_fir_ref, $h2_fir_ref ) = @ARG ;
++        my ( $mysync, $h1_fold, $h1_msg, $h2_fold, $h2_msg, $h1_fir_ref, $h2_fir_ref, $flag_updates ) = @ARG ;
+ 
+         if ( not defined  $h1_msg  ) { return } ;
+         if ( not defined  $h2_msg  ) { return } ;
+@@ -7277,7 +7351,7 @@
+         my $h1_flags = $h1_fir_ref->{ $h1_msg }->{ 'FLAGS' } || q{} ;
+         my $h2_flags = $h2_fir_ref->{ $h2_msg }->{ 'FLAGS' } || q{} ;
+ 
+-        sync_flags( $mysync, $h1_fold, $h1_msg, $h1_flags, $h2_fold, $h2_msg, $h2_flags ) ;
++        sync_flags( $mysync, $h1_fold, $h1_msg, $h1_flags, $h2_fold, $h2_msg, $h2_flags, $flag_updates ) ;
+ 
+         return ;
+ } 
+@@ -7303,7 +7377,7 @@
+ 
+ sub sync_flags 
+ {
+-        my( $mysync, $h1_fold, $h1_msg, $h1_flags, $h2_fold, $h2_msg, $h2_flags ) = @ARG ;
++        my( $mysync, $h1_fold, $h1_msg, $h1_flags, $h2_fold, $h2_msg, $h2_flags, $flag_updates ) = @ARG ;
+ 
+         ( $mysync->{ debug } or $mysync->{ debugflags } ) and
+         myprint( "Host1: flags init msg $h1_fold/$h1_msg flags( $h1_flags ) Host2 msg $h2_fold/$h2_msg flags( $h2_flags )\n"  ) ;
+@@ -7318,9 +7392,10 @@
+ 
+         # compare flags - set flags if there a difference
          my @h1_flags = sort split(q{ }, $h1_flags );
-         my @h2_flags = sort split(q{ }, $h2_flags );
+-        my @h2_flags = sort split(q{ }, $h2_flags );
++        # The server owns \Recent. STORE cannot change it.
++        my @h2_flags = sort grep { lc($_) ne '\recent' } split(q{ }, $h2_flags );
          my $diff = compare_lists( \@h1_flags, \@h2_flags );
 -
 +        $mysync->{ mailbox_mirror_flag_diff } = 1 if $diff ;
          $diff and ( $mysync->{ debug } or $mysync->{ debugflags } )
                and myprint( "Host2: flags msg $h2_fold/$h2_msg replacing h2 flags( $h2_flags ) with h1 flags( $h1_flags )\n" ) ;
  
-@@ -16863,8 +16932,15 @@
+@@ -7329,13 +7404,45 @@
+         # to be removed on host2. Just add flags is not what
+         # we need most of the time, so no + like in "+FLAGS.SILENT".
+ 
+-        if ( not $mysync->{ dry } and $diff and not $mysync->{ imap2 }->store( $h2_msg, "FLAGS.SILENT (@h1_flags)" ) ) {
+-                my $error_msg = join q{}, "Host2: flags msg $h2_fold/$h2_msg could not add flags [@h1_flags]: ",
+-                  $mysync->{ imap2 }->LastError || q{}, "\n" ;
+-                errors_incr( $mysync, $error_msg ) ;
+-        }
+-
+-        return ;
++        return if $mysync->{ dry } || !$diff ;
++        if ( $flag_updates )
++        {
++                push @{ $flag_updates->{ "@h1_flags" } }, $h2_msg ;
++        }
++        else
++        {
++                store_flags( $mysync, $h2_fold, $h2_msg, "@h1_flags" ) ;
++        }
++        return ;
++}
++
++sub store_flags
++{
++        my ( $mysync, $folder, $uid, $flags ) = @_ ;
++        my $imap = $mysync->{ imap2 } ;
++        if ( !$imap->store( $uid, "FLAGS.SILENT ($flags)" ) )
++        {
++                errors_incr( $mysync, "Host2: flags msg $folder/$uid could not add flags [$flags]: ",
++                        $imap->LastError || q{}, "\n" ) ;
++        }
++}
++
++sub flush_flag_updates
++{
++        my ( $mysync, $folder, $updates ) = @_ ;
++        my $imap = $mysync->{ imap2 } ;
++        foreach my $flags ( sort keys %{ $updates } )
++        {
++                my $command = "FLAGS.SILENT ($flags)" ;
++                my ( $sets ) = $imap->_split_sequence( $imap->Range( $updates->{ $flags } ), 'STORE', $command ) ;
++                foreach my $set ( @{ $sets } )
++                {
++                        abortifneeded( $mysync ) ;
++                        next if $set =~ /[:,]/ && $imap->store( $set, $command ) ;
++                        # Retry a refused set individually so one message cannot block the rest.
++                        store_flags( $mysync, $folder, $_, $flags ) foreach $imap->Range( $set )->unfold(  ) ;
++                }
++        }
+ } 
+ 
+ 
+@@ -16863,8 +16970,15 @@
                  bytes_display_string_bin( $bytes_end_diff ) ) ;
          }
  

@@ -105,6 +105,10 @@ def main():
             uid = check(client.uid("search", None, "HEADER", "Message-ID", identifier))[0]
             assert uid, "Seed message missing"
             check(client.uid("store", uid, "FLAGS.SILENT", "(\\Seen \\Flagged)"))
+    elif action == "replace-inbox-flags":
+        with mailbox("localhost") as client:
+            check(client.select("INBOX"))
+            check(client.uid("store", "1:*", "FLAGS.SILENT", "(\\Deleted)"))
     elif action == "seed-recovery":
         with mailbox("localhost") as client:
             for index in range(12):
