@@ -19,7 +19,67 @@
  #
  # Folder stuff
  #
-@@ -2497,7 +2502,7 @@
+@@ -2201,12 +2206,16 @@
+ $sync->{ h1_folders_wanted_nb } = 0 ; # counter of folders to be done.
+ $sync->{ h1_folders_wanted_ct } = 0 ; # counter of folders done.
+ 
+-# All folders on host1 and host2
+-
++# Reuse each LIST response for discovery, automapping and diagnostics.
++my ( $h1_folder_listing, $h2_folder_listing, @h1_raw_listing, @h2_raw_listing ) ;
+ if ( $sync->{ folderslists } )
+ {
+-        @h1_folders_all = sort $sync->{ imap1 }->folders(  ) ;
+-        @h2_folders_all = sort $sync->{ imap2 }->folders(  ) ;
++        $h1_folder_listing = $sync->{ imap1 }->folders_hash(  ) ;
++        @h1_raw_listing = $sync->{ imap1 }->Escaped_history(  ) ;
++        $h2_folder_listing = $sync->{ imap2 }->folders_hash(  ) ;
++        @h2_raw_listing = $sync->{ imap2 }->Escaped_history(  ) ;
++        @h1_folders_all = sort map { $_->{ name } } @{ $h1_folder_listing } ;
++        @h2_folders_all = sort map { $_->{ name } } @{ $h2_folder_listing } ;
+ }
+ 
+ myprint( 'Host1: found ', scalar  @h1_folders_all , " folders.\n"  ) ;
+@@ -2369,7 +2378,7 @@
+ #%{ $sync->{f1f2h} } = split_around_equal( @{ $sync->{f1f2} } ) ;
+ make_f1f2_array_to_a_hash( $sync ) ;
+ 
+-automap( $sync ) ;
++automap( $sync, $h1_folder_listing, $h2_folder_listing ) ;
+ 
+ 
+ foreach my $h1_fold ( @{ $sync->{ h1_folders_wanted } } )
+@@ -2402,12 +2411,12 @@
+ }
+ 
+ 
+-folderslists( $sync ) ;
++folderslists( $sync, \@h1_raw_listing, \@h2_raw_listing ) ;
+ 
+ sub folderslists
+ {
+         
+-        my $mysync = shift ;
++        my ( $mysync, $h1_raw_listing, $h2_raw_listing ) = @_ ;
+         
+         if ( ! $mysync->{ folderslists } ) { return ; }
+         
+@@ -2425,12 +2434,12 @@
+ 
+         myprint(
+                 "Host1: folders list (first the raw imap format then the [X] = [Y]):\n",
+-                $mysync->{ imap1 }->list(  ),
++                @{ $h1_raw_listing },
+                 "\n",
+                 jux_utf8_list( keys  %{ $mysync->{ h1_folders_all } } ),
+                 "\n",
+                 "Host2: folders list (first the raw imap format then the [X] = [Y]):\n",
+-                $mysync->{ imap2 }->list(  ),
++                @{ $h2_raw_listing },
+                 "\n",
+                 jux_utf8_list( keys  %{ $mysync->{ h2_folders_all } } ),
+                 "\n",
+@@ -2497,7 +2506,7 @@
          myprint( "Host1: will not syncing empty folders on host1. Use --noskipemptyfolders to create them anyway on host2\n") ;
  }
  
@@ -28,7 +88,7 @@
  {
          myprint( "Checking SEARCH ALL works on both accounts. To avoid that check, use --nochecknoabletosearch\n" ) ;
          my $check1 = checknoabletosearch( $sync, $sync->{ imap1 }, 'INBOX', 'Host1' ) ;
-@@ -2513,7 +2518,15 @@
+@@ -2513,7 +2522,15 @@
          {
                  myprint( "Good! SEARCH ALL works on both accounts.\n" ) ;
          }
@@ -45,7 +105,7 @@
  
  if ( $sync->{ foldersizesbyselect } )
  {
-@@ -2578,6 +2591,7 @@
+@@ -2578,6 +2595,7 @@
  
          # host1 can not be fetched read only, select is needed because of expunge.
          select_folder( $sync, $sync->{ imap1 }, $h1_fold, 'Host1' ) or next FOLDER ;
@@ -53,7 +113,7 @@
  
          debugsleep( $sync ) ;
  
-@@ -2663,6 +2677,40 @@
+@@ -2663,6 +2681,40 @@
  
          if ( ! reconnect_12_if_needed( $sync ) ) { last FOLDER ; }
  
@@ -94,7 +154,7 @@
  
          if ( ! defined $h1_msgs_nb )
          {
-@@ -3060,6 +3108,7 @@
+@@ -3060,6 +3112,7 @@
                          and ( not ( exists $sync->{ h2_folders_of_md5 }->{ $m_id } )
                                or not $sync->{ skipcrossduplicates } ) )
                  {
@@ -102,7 +162,7 @@
                          # copy
                          my $h2_msg = copy_message( $sync, $h1_msg, $h1_fold, $h2_fold, $h1_fir_ref, $cache_dir ) ;
                          if ( $h2_msg and $sync->{ delete1 } and not $sync->{ expungeaftereach } )
-@@ -3194,6 +3243,16 @@
+@@ -3194,6 +3247,16 @@
                  myprint( "Host2: Expunging folder $h2_fold $sync->{ dry_message }\n"  ) ;
                  if ( ! $sync->{ dry } ) { $sync->{ imap2 }->expunge(  ) } ;
          }
@@ -119,7 +179,7 @@
          $sync->{ debug } and myprint( 'Time: ', timenext( $sync ), " s\n"  ) ;
  }
  
-@@ -3248,6 +3307,7 @@
+@@ -3248,6 +3311,7 @@
  }
  else
  {
@@ -127,7 +187,59 @@
          exit_clean( $sync, $EX_OK ) ;
  }
  
-@@ -7320,7 +7380,7 @@
+@@ -4785,7 +4849,12 @@
+         #     datamash_file_op_index G_Host1_Nb_folders.txt  perc:98 4  %16.1f 
+         if ( ! defined $mysync->{ checkselectable } )
+         {
+-                if ( 152 >= $mysync->{ h1_folders_wanted_nb } )
++                # folders_hash has already removed nonselectable folders.
++                if ( $mysync->{ folderslists } && $mysync->{ checkfoldersexist } )
++                {
++                        $mysync->{ checkselectable } = 0 ;
++                }
++                elsif ( 152 >= $mysync->{ h1_folders_wanted_nb } )
+                 {
+                         $mysync->{ checkselectable } = 1 ;
+                 }
+@@ -6544,7 +6613,7 @@
+ 
+ sub automap 
+ { 
+-        my ( $mysync ) = @ARG ;
++        my ( $mysync, $h1_folder_listing, $h2_folder_listing ) = @ARG ;
+ 
+         if ( $mysync->{ automap } )
+         {
+@@ -6556,8 +6625,8 @@
+                 return ;
+         }
+ 
+-        $mysync->{ h1_special } = special_from_folders_hash( $mysync, $mysync->{ imap1 }, 'Host1' ) ;
+-        $mysync->{ h2_special } = special_from_folders_hash( $mysync, $mysync->{ imap2 }, 'Host2' ) ;
++        $mysync->{ h1_special } = special_from_folders_hash( $mysync, $mysync->{ imap1 }, 'Host1', $h1_folder_listing ) ;
++        $mysync->{ h2_special } = special_from_folders_hash( $mysync, $mysync->{ imap2 }, 'Host2', $h2_folder_listing ) ;
+ 
+         build_possible_special( $mysync ) ;
+         build_guess_special( $mysync ) ;
+@@ -6743,7 +6812,7 @@
+ 
+ sub special_from_folders_hash
+ {
+-        my ( $mysync, $imap, $side ) = @ARG ;
++        my ( $mysync, $imap, $side, $folders_hash ) = @ARG ;
+         my %special = (  ) ;
+ 
+         if ( ! defined $imap  ) { return ; }
+@@ -6754,7 +6823,7 @@
+                 errors_incr( $mysync, $error ) ;
+                 return( \%special ) ; # empty hash ref
+         }
+-        my $folders_hash = $imap->folders_hash(  ) ;
++        $folders_hash //= $imap->folders_hash(  ) ;
+         foreach my $fhash (@{ $folders_hash } ) {
+                         my @special =  grep { /\\(?:All|Archive|Drafts|Flagged|Junk|Sent|Trash)/x } @{ $fhash->{attrs} }  ;
+                         if ( @special ) {
+@@ -7320,7 +7389,7 @@
          my @h1_flags = sort split(q{ }, $h1_flags );
          my @h2_flags = sort split(q{ }, $h2_flags );
          my $diff = compare_lists( \@h1_flags, \@h2_flags );
@@ -136,7 +248,7 @@
          $diff and ( $mysync->{ debug } or $mysync->{ debugflags } )
                and myprint( "Host2: flags msg $h2_fold/$h2_msg replacing h2 flags( $h2_flags ) with h1 flags( $h1_flags )\n" ) ;
  
-@@ -16863,8 +16923,15 @@
+@@ -16863,8 +16932,15 @@
                  bytes_display_string_bin( $bytes_end_diff ) ) ;
          }
  
