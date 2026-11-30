@@ -1,0 +1,115 @@
+--- imapsync
++++ imapsync
+@@ -1038,6 +1038,8 @@
+ use IPC::Open3 'open3' ;
+ #use locale ;
+ use Mail::IMAPClient 3.30 ;
++use lib '/usr/local/lib/mailbox-mirror' ;
++use MailboxMirror::FolderCheckpoints ;
+ use MIME::Base64 ;
+ use Pod::Usage qw(pod2usage) ;
+ use POSIX qw( uname SIGALRM :sys_wait_h ) ;
+@@ -2194,6 +2196,9 @@
+ }
+ 
+ 
++my $folder_checkpoints = MailboxMirror::FolderCheckpoints->new(
++        $ENV{ MAILBOX_MIRROR_CHECKPOINT_FILE } // q{}, imapsync_version( $sync ), $sync ) ;
++
+ #
+ # Folder stuff
+ #
+@@ -2578,6 +2583,7 @@
+ 
+         # host1 can not be fetched read only, select is needed because of expunge.
+         select_folder( $sync, $sync->{ imap1 }, $h1_fold, 'Host1' ) or next FOLDER ;
++        my $source_select = $folder_checkpoints && [ $sync->{ imap1 }->Results(  ) ] ;
+ 
+         debugsleep( $sync ) ;
+ 
+@@ -2663,6 +2669,25 @@
+ 
+         if ( ! reconnect_12_if_needed( $sync ) ) { last FOLDER ; }
+ 
++        my $revision ;
++        if ( $folder_checkpoints and not exists $sync->{ h2_folders_from_1_several }->{ $h2_fold } )
++        {
++                $revision = $folder_checkpoints->revision( $h1_fold, $h2_fold,
++                        $source_select, \@select_results, $sync->{ permanentflags2 } ) ;
++                if ( defined $revision and my $counts = $folder_checkpoints->lookup( $revision ) )
++                {
++                        my $destination_only = $h2_fold_nb_messages - $counts->[0] ;
++                        myprint( "Folder unchanged: [$h1_fold] -> [$h2_fold] ($counts->[0] matched, $destination_only destination-only)\n" ) ;
++                        $sync->{ mailbox_mirror_checkpoint_hits }++ ;
++                        $sync->{ nb_msg_skipped } += $counts->[0] ;
++                        $sync->{ h1_nb_msg_processed } += $counts->[0] ;
++                        $sync->{ total_bytes_skipped } += $counts->[1] ;
++                        next FOLDER ;
++                }
++        }
++        my $all_source_matched = 1 ;
++        my $bytes_skipped_before = $sync->{ total_bytes_skipped } ;
++        $sync->{ mailbox_mirror_flag_diff } = 0 ;
+ 
+         if ( ! defined $h1_msgs_nb )
+         {
+@@ -3060,6 +3085,7 @@
+                         and ( not ( exists $sync->{ h2_folders_of_md5 }->{ $m_id } )
+                               or not $sync->{ skipcrossduplicates } ) )
+                 {
++                        $all_source_matched = 0 ;
+                         # copy
+                         my $h2_msg = copy_message( $sync, $h1_msg, $h1_fold, $h2_fold, $h1_fir_ref, $cache_dir ) ;
+                         if ( $h2_msg and $sync->{ delete1 } and not $sync->{ expungeaftereach } )
+@@ -3194,6 +3220,16 @@
+                 myprint( "Host2: Expunging folder $h2_fold $sync->{ dry_message }\n"  ) ;
+                 if ( ! $sync->{ dry } ) { $sync->{ imap2 }->expunge(  ) } ;
+         }
++        # Save only a complete match that needed no writes. The SELECT revisions
++        # predate the scan so a concurrent change cannot be marked as reconciled.
++        if ( defined $revision and $all_source_matched and not $sync->{ mailbox_mirror_flag_diff }
++                and $h1_msgs_nb == $h1_msgs_nb_from_select
++                and $h2_msgs_nb == $h2_fold_nb_messages
++                and keys( %h1_hash ) == $h1_msgs_nb and keys( %h2_hash ) == $h2_msgs_nb )
++        {
++                $folder_checkpoints->remember( $revision, $h1_msgs_nb,
++                        $sync->{ total_bytes_skipped } - $bytes_skipped_before ) ;
++        }
+         $sync->{ debug } and myprint( 'Time: ', timenext( $sync ), " s\n"  ) ;
+ }
+ 
+@@ -3248,6 +3284,7 @@
+ }
+ else
+ {
++        $folder_checkpoints->save(  ) if $folder_checkpoints ;
+         exit_clean( $sync, $EX_OK ) ;
+ }
+ 
+@@ -7320,7 +7357,7 @@
+         my @h1_flags = sort split(q{ }, $h1_flags );
+         my @h2_flags = sort split(q{ }, $h2_flags );
+         my $diff = compare_lists( \@h1_flags, \@h2_flags );
+-
++        $mysync->{ mailbox_mirror_flag_diff } = 1 if $diff ;
+         $diff and ( $mysync->{ debug } or $mysync->{ debugflags } )
+               and myprint( "Host2: flags msg $h2_fold/$h2_msg replacing h2 flags( $h2_flags ) with h1 flags( $h1_flags )\n" ) ;
+ 
+@@ -16863,8 +16900,15 @@
+                 bytes_display_string_bin( $bytes_end_diff ) ) ;
+         }
+ 
+-        comment_on_final_diff_in_1_not_in_2( $mysync ) ;
+-        comment_on_final_diff_in_2_not_in_1( $mysync ) ;
++        if ( $mysync->{ mailbox_mirror_checkpoint_hits } )
++        {
++                myprint( "Detailed message comparisons cover folders scanned in this run.\n" ) ;
++        }
++        else
++        {
++                comment_on_final_diff_in_1_not_in_2( $mysync ) ;
++                comment_on_final_diff_in_2_not_in_1( $mysync ) ;
++        }
+         myprint( "Detected $mysync->{nb_errors} errors\n" ) ;
+ 
+         myprint(  $mysync->{ warn_release }, "\n" ) ;

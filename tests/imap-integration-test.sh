@@ -8,6 +8,7 @@ prefix="mailbox-mirror-imap-${RANDOM}-$$"
 source_container="${prefix}-source"
 destination_container="${prefix}-destination"
 run_container="${prefix}-run"
+checkpoint_volume="${prefix}-checkpoints"
 run_options=()
 
 if [[ -n "${MSYSTEM:-}" ]]; then
@@ -22,6 +23,7 @@ cleanup() {
     done
   fi
   docker rm -f "$run_container" "$source_container" "$destination_container" >/dev/null 2>&1 || true
+  docker volume rm "$checkpoint_volume" >/dev/null 2>&1 || true
   docker network rm "$prefix" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -44,7 +46,7 @@ start_run() {
     --env PASSWORD1=FAKE-integration-password --env SSL1=false \
     --env HOST2=destination --env PORT2=143 --env USER2=fixture \
     --env PASSWORD2=FAKE-integration-password --env SSL2=false \
-    --env "IMAPSYNC_EXTRA_ARGS=--nossl1 --nossl2 --notls1 --notls2 --nolog ${1:-}" \
+    --env "IMAPSYNC_EXTRA_ARGS=${1:-}" \
     "${run_options[@]}" --entrypoint /usr/local/bin/run-imapsync.sh "$image" >/dev/null
 }
 
@@ -54,6 +56,15 @@ finish_run() {
   if [[ "$exit_code" != "0" ]]; then
     echo "not ok - real IMAP mailbox run exited with ${exit_code}" >&2
     return 1
+  fi
+  if [[ -n "${1:-}" ]]; then
+    local output unchanged
+    output="$(docker logs "$run_container")"
+    unchanged="$(grep -c '^Folder unchanged:' <<< "$output" || true)"
+    if [[ "$unchanged" != "$1" ]]; then
+      echo "not ok - expected $1 unchanged folders, got $unchanged" >&2
+      return 1
+    fi
   fi
   docker rm "$run_container" >/dev/null
 }
@@ -70,10 +81,36 @@ start_run
 finish_run
 verify_mailboxes
 
+# Keep checkpoints across adapter containers, as on a mounted state volume.
+docker exec "$source_container" python3 /test/mailbox.py enable-modseq
+docker exec "$destination_container" python3 /test/mailbox.py enable-modseq
+run_options=(--mount "type=volume,source=${checkpoint_volume},target=/var/lib/imapsync")
+start_run
+finish_run 0
+start_run
+finish_run 3
+echo "ok - unchanged folders skip message scans after a complete match"
+
+run_options+=(--env DRY_RUN=true)
+start_run
+finish_run 0
+run_options=(--mount "type=volume,source=${checkpoint_volume},target=/var/lib/imapsync")
+
 docker exec "$source_container" python3 /test/mailbox.py change-flags
 start_run
-finish_run
+finish_run 2
 verify_mailboxes
+
+start_run
+finish_run 2
+start_run
+finish_run 3
+docker exec "$destination_container" python3 /test/mailbox.py clear-flags
+start_run
+finish_run 2
+verify_mailboxes
+echo "ok - flag changes on either server invalidate the folder checkpoint"
+run_options=()
 
 # Interrupt after at least one message arrived, while more are still pending.
 # Abrupt process loss models a crash; lifecycle signal handling has separate tests.
@@ -89,9 +126,13 @@ verify_mailboxes
 echo "ok - real IMAP recovery after an interrupted transfer"
 
 docker exec "$destination_container" python3 /test/mailbox.py seed-destination-only
+run_options=(--mount "type=volume,source=${checkpoint_volume},target=/var/lib/imapsync")
 start_run
-finish_run
+finish_run 2
+start_run
+finish_run 3
 docker exec "$source_container" python3 /test/mailbox.py verify-additive
+echo "ok - unchanged additive folders can contain destination-only mail"
 run_options=(--env SYNC_MODE=mirror --env ALLOW_DELETIONS=true)
 start_run
 finish_run

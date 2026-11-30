@@ -31,8 +31,13 @@ the published image, so `docker compose up -d` alone does not test local changes
 - The IMAP suite builds two disposable Dovecot servers on an internal Docker
   network with no published ports. Synthetic mail tests contents, flags, dates,
   folders, deletion modes, upgrades from UID matching and recovery after interruption.
+  The suite also checks folder checkpoints and invalidation on either server.
 - Image and package downloads need network access during builds. No test uses a
   real mailbox.
 
 GitHub Actions runs these checks on pull requests, `main` and `codex/**` pushes.
 Only `main` publishes images. Feature-branch pushes do not replace `latest`.
+
+The adapter build applies `docker/imapsync-checkpoints.patch` to the pinned
+imapsync source and checks its Perl syntax. Recheck the patch and run the IMAP
+suite when updating the base image.

@@ -1,4 +1,4 @@
-FROM gilleslamiral/imapsync:latest@sha256:ece980cb0fd2806369975d2989a3e8d9fbf28d632cdd45a05961a1e511612ed5
+FROM gilleslamiral/imapsync:latest@sha256:ece980cb0fd2806369975d2989a3e8d9fbf28d632cdd45a05961a1e511612ed5 AS runtime
 
 USER root
 
@@ -6,6 +6,19 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends cron ca-certificates tzdata util-linux coreutils curl \
     && mkdir -p /usr/local/lib/mailbox-mirror \
     && rm -rf /var/lib/apt/lists/*
+
+FROM runtime AS adapter
+
+RUN apt-get update && apt-get install -y --no-install-recommends patch
+COPY docker/imapsync-checkpoints.patch /tmp/imapsync-checkpoints.patch
+COPY docker/MailboxMirror/FolderCheckpoints.pm /usr/local/lib/mailbox-mirror/MailboxMirror/FolderCheckpoints.pm
+RUN patch --batch --fuzz=0 /usr/bin/imapsync /tmp/imapsync-checkpoints.patch \
+    && perl -c /usr/bin/imapsync
+
+FROM runtime
+
+COPY --from=adapter /usr/bin/imapsync /usr/bin/imapsync
+COPY --from=adapter /usr/local/lib/mailbox-mirror/MailboxMirror/ /usr/local/lib/mailbox-mirror/MailboxMirror/
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/run-imapsync.sh /usr/local/bin/run-imapsync.sh

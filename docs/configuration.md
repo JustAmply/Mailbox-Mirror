@@ -171,6 +171,15 @@ Mailbox Mirror disables imapsync's upstream release lookup during syncs. The
 adapter version comes from the container image. To enable the upstream lookup,
 add `--releasecheck` to `IMAPSYNC_EXTRA_ARGS`.
 
+In additive mode, repeated runs can skip a message scan when the last comparison
+found every source message and flag in the destination and both servers report
+the same IMAP change markers as before. Both servers must support CONDSTORE and
+include persistent modification sequences in their regular SELECT responses.
+Folder checkpoints live in the sync state directory alongside the run
+status. The log shows matched and destination-only counts per unchanged folder.
+Detailed imapsync comparisons describe the folders scanned in that run. Age
+limits, dry runs, mirror mode, and advanced arguments use the regular comparison.
+
 Normal message identification avoids UID-cache-related duplicates after container
 replacement, including messages previously copied in UID mode. An explicit
 `--useuid` override requires managing a persistent cache. Existing duplicates are
