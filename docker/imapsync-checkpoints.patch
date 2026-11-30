@@ -1,15 +1,16 @@
 --- imapsync
 +++ imapsync
-@@ -1038,6 +1038,8 @@
+@@ -1038,6 +1038,9 @@
  use IPC::Open3 'open3' ;
  #use locale ;
  use Mail::IMAPClient 3.30 ;
 +use lib '/usr/local/lib/mailbox-mirror' ;
 +use MailboxMirror::FolderCheckpoints ;
++use MailboxMirror::IMAPClient ;
  use MIME::Base64 ;
  use Pod::Usage qw(pod2usage) ;
  use POSIX qw( uname SIGALRM :sys_wait_h ) ;
-@@ -2194,6 +2196,9 @@
+@@ -2194,6 +2197,9 @@
  }
  
  
@@ -19,7 +20,7 @@
  #
  # Folder stuff
  #
-@@ -2201,12 +2206,16 @@
+@@ -2201,12 +2207,16 @@
  $sync->{ h1_folders_wanted_nb } = 0 ; # counter of folders to be done.
  $sync->{ h1_folders_wanted_ct } = 0 ; # counter of folders done.
  
@@ -40,7 +41,7 @@
  }
  
  myprint( 'Host1: found ', scalar  @h1_folders_all , " folders.\n"  ) ;
-@@ -2369,7 +2378,7 @@
+@@ -2369,7 +2379,7 @@
  #%{ $sync->{f1f2h} } = split_around_equal( @{ $sync->{f1f2} } ) ;
  make_f1f2_array_to_a_hash( $sync ) ;
  
@@ -49,7 +50,7 @@
  
  
  foreach my $h1_fold ( @{ $sync->{ h1_folders_wanted } } )
-@@ -2402,12 +2411,12 @@
+@@ -2402,12 +2412,12 @@
  }
  
  
@@ -64,7 +65,7 @@
          
          if ( ! $mysync->{ folderslists } ) { return ; }
          
-@@ -2425,12 +2434,12 @@
+@@ -2425,12 +2435,12 @@
  
          myprint(
                  "Host1: folders list (first the raw imap format then the [X] = [Y]):\n",
@@ -79,7 +80,7 @@
                  "\n",
                  jux_utf8_list( keys  %{ $mysync->{ h2_folders_all } } ),
                  "\n",
-@@ -2497,7 +2506,7 @@
+@@ -2497,7 +2507,7 @@
          myprint( "Host1: will not syncing empty folders on host1. Use --noskipemptyfolders to create them anyway on host2\n") ;
  }
  
@@ -88,7 +89,7 @@
  {
          myprint( "Checking SEARCH ALL works on both accounts. To avoid that check, use --nochecknoabletosearch\n" ) ;
          my $check1 = checknoabletosearch( $sync, $sync->{ imap1 }, 'INBOX', 'Host1' ) ;
-@@ -2513,7 +2522,15 @@
+@@ -2513,7 +2523,15 @@
          {
                  myprint( "Good! SEARCH ALL works on both accounts.\n" ) ;
          }
@@ -105,7 +106,7 @@
  
  if ( $sync->{ foldersizesbyselect } )
  {
-@@ -2578,6 +2595,7 @@
+@@ -2578,6 +2596,7 @@
  
          # host1 can not be fetched read only, select is needed because of expunge.
          select_folder( $sync, $sync->{ imap1 }, $h1_fold, 'Host1' ) or next FOLDER ;
@@ -113,7 +114,7 @@
  
          debugsleep( $sync ) ;
  
-@@ -2663,6 +2681,40 @@
+@@ -2663,6 +2682,40 @@
  
          if ( ! reconnect_12_if_needed( $sync ) ) { last FOLDER ; }
  
@@ -154,7 +155,7 @@
  
          if ( ! defined $h1_msgs_nb )
          {
-@@ -3044,6 +3096,9 @@
+@@ -3044,6 +3097,9 @@
          if ( ! reconnect_12_if_needed( $sync ) ) { last FOLDER ; }
  
          my @h1_msgs_to_delete ;
@@ -164,7 +165,7 @@
          MESS: foreach my $m_id (@h1_hash_keys_sorted_by_uid) {
                  abortifneeded( $sync ) ;
  		if ( ! reconnect_12_if_needed( $sync ) ) { last FOLDER ; }
-@@ -3060,6 +3115,7 @@
+@@ -3060,6 +3116,7 @@
                          and ( not ( exists $sync->{ h2_folders_of_md5 }->{ $m_id } )
                                or not $sync->{ skipcrossduplicates } ) )
                  {
@@ -172,7 +173,7 @@
                          # copy
                          my $h2_msg = copy_message( $sync, $h1_msg, $h1_fold, $h2_fold, $h1_fir_ref, $cache_dir ) ;
                          if ( $h2_msg and $sync->{ delete1 } and not $sync->{ expungeaftereach } )
-@@ -3121,7 +3177,8 @@
+@@ -3121,7 +3178,8 @@
                          my $h2_msg  = $h2_hash{$m_id}{'m'};
                          if ( $sync->{ resyncflags } )
                          {
@@ -182,7 +183,7 @@
                          }
                          # Good
                          my $h2_size = $h2_hash{$m_id}{'s'};
-@@ -3142,6 +3199,7 @@
+@@ -3142,6 +3200,7 @@
                  }
          }
          # END MESS: loop
@@ -190,7 +191,7 @@
  
          # @h1_msgs_in_cache are already synced too.
          delete_message_on_host1( $sync, $h1_fold, $sync->{ expunge1 }, @h1_msgs_to_delete, @h1_msgs_in_cache ) ;
-@@ -3194,6 +3252,16 @@
+@@ -3194,6 +3253,16 @@
                  myprint( "Host2: Expunging folder $h2_fold $sync->{ dry_message }\n"  ) ;
                  if ( ! $sync->{ dry } ) { $sync->{ imap2 }->expunge(  ) } ;
          }
@@ -207,7 +208,7 @@
          $sync->{ debug } and myprint( 'Time: ', timenext( $sync ), " s\n"  ) ;
  }
  
-@@ -3248,6 +3316,7 @@
+@@ -3248,6 +3317,7 @@
  }
  else
  {
@@ -215,7 +216,7 @@
          exit_clean( $sync, $EX_OK ) ;
  }
  
-@@ -4785,7 +4854,12 @@
+@@ -4785,7 +4855,12 @@
          #     datamash_file_op_index G_Host1_Nb_folders.txt  perc:98 4  %16.1f 
          if ( ! defined $mysync->{ checkselectable } )
          {
@@ -229,7 +230,7 @@
                  {
                          $mysync->{ checkselectable } = 1 ;
                  }
-@@ -6544,7 +6618,7 @@
+@@ -6544,7 +6619,7 @@
  
  sub automap 
  { 
@@ -238,7 +239,7 @@
  
          if ( $mysync->{ automap } )
          {
-@@ -6556,8 +6630,8 @@
+@@ -6556,8 +6631,8 @@
                  return ;
          }
  
@@ -249,7 +250,7 @@
  
          build_possible_special( $mysync ) ;
          build_guess_special( $mysync ) ;
-@@ -6743,7 +6817,7 @@
+@@ -6743,7 +6818,7 @@
  
  sub special_from_folders_hash
  {
@@ -258,7 +259,7 @@
          my %special = (  ) ;
  
          if ( ! defined $imap  ) { return ; }
-@@ -6754,7 +6828,7 @@
+@@ -6754,7 +6829,7 @@
                  errors_incr( $mysync, $error ) ;
                  return( \%special ) ; # empty hash ref
          }
@@ -267,7 +268,7 @@
          foreach my $fhash (@{ $folders_hash } ) {
                          my @special =  grep { /\\(?:All|Archive|Drafts|Flagged|Junk|Sent|Trash)/x } @{ $fhash->{attrs} }  ;
                          if ( @special ) {
-@@ -7265,7 +7339,7 @@
+@@ -7265,7 +7340,7 @@
  
  sub sync_flags_fir 
  {
@@ -276,7 +277,7 @@
  
          if ( not defined  $h1_msg  ) { return } ;
          if ( not defined  $h2_msg  ) { return } ;
-@@ -7277,7 +7351,7 @@
+@@ -7277,7 +7352,7 @@
          my $h1_flags = $h1_fir_ref->{ $h1_msg }->{ 'FLAGS' } || q{} ;
          my $h2_flags = $h2_fir_ref->{ $h2_msg }->{ 'FLAGS' } || q{} ;
  
@@ -285,7 +286,7 @@
  
          return ;
  } 
-@@ -7303,7 +7377,7 @@
+@@ -7303,7 +7378,7 @@
  
  sub sync_flags 
  {
@@ -294,7 +295,7 @@
  
          ( $mysync->{ debug } or $mysync->{ debugflags } ) and
          myprint( "Host1: flags init msg $h1_fold/$h1_msg flags( $h1_flags ) Host2 msg $h2_fold/$h2_msg flags( $h2_flags )\n"  ) ;
-@@ -7318,9 +7392,10 @@
+@@ -7318,9 +7393,10 @@
  
          # compare flags - set flags if there a difference
          my @h1_flags = sort split(q{ }, $h1_flags );
@@ -307,7 +308,7 @@
          $diff and ( $mysync->{ debug } or $mysync->{ debugflags } )
                and myprint( "Host2: flags msg $h2_fold/$h2_msg replacing h2 flags( $h2_flags ) with h1 flags( $h1_flags )\n" ) ;
  
-@@ -7329,13 +7404,45 @@
+@@ -7329,13 +7405,45 @@
          # to be removed on host2. Just add flags is not what
          # we need most of the time, so no + like in "+FLAGS.SILENT".
  
@@ -360,7 +361,20 @@
  } 
  
  
-@@ -16863,8 +16970,15 @@
+@@ -9443,9 +9551,9 @@
+            $ssl, $tls,
+            $uid, $split, $acc, $mysync ) = @ARG ;
+ 
+-        my ( $imap ) ;
+-
+-        $imap = Mail::IMAPClient->new() ;
++        my $client_class = ( $acc->{ Side } // q{} ) eq 'Host2'
++                ? 'MailboxMirror::IMAPClient' : 'Mail::IMAPClient' ;
++        my $imap = $client_class->new(  ) ;
+ 
+         # Well, it does not change anything, does it?
+         # It does when suppressing the hack with *STDERR
+@@ -16863,8 +16971,15 @@
                  bytes_display_string_bin( $bytes_end_diff ) ) ;
          }
  

@@ -11,7 +11,7 @@ FROM runtime AS adapter
 
 RUN apt-get update && apt-get install -y --no-install-recommends patch
 COPY docker/imapsync-checkpoints.patch /tmp/imapsync-checkpoints.patch
-COPY docker/MailboxMirror/FolderCheckpoints.pm /usr/local/lib/mailbox-mirror/MailboxMirror/FolderCheckpoints.pm
+COPY docker/MailboxMirror/ /usr/local/lib/mailbox-mirror/MailboxMirror/
 RUN patch --batch --fuzz=0 /usr/bin/imapsync /tmp/imapsync-checkpoints.patch \
     && perl -c /usr/bin/imapsync
 

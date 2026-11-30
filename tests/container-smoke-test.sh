@@ -2,6 +2,7 @@
 set -euo pipefail
 
 image="${1:-mailbox-mirror:smoke-test}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 container_name="mailbox-mirror-smoke-${RANDOM}-$$"
 
 if [[ -n "${MSYSTEM:-}" ]]; then
@@ -24,6 +25,9 @@ docker info >/dev/null 2>&1 \
   || fail "the Docker daemon must be running to run the container smoke test"
 docker image inspect "$image" >/dev/null 2>&1 \
   || fail "image not found: ${image} (build it before running this test)"
+
+docker run --rm --interactive --network none --entrypoint perl "$image" \
+  -I/usr/local/lib/mailbox-mirror - < "$repo_root/tests/imap-client-test.pl"
 
 docker run --detach \
   --name "$container_name" \
