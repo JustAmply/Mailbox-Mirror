@@ -2,6 +2,7 @@
 set -euo pipefail
 
 image="${1:-mailbox-mirror:smoke-test}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 container_name="mailbox-mirror-smoke-${RANDOM}-$$"
 
 if [[ -n "${MSYSTEM:-}" ]]; then
@@ -25,6 +26,9 @@ docker info >/dev/null 2>&1 \
 docker image inspect "$image" >/dev/null 2>&1 \
   || fail "image not found: ${image} (build it before running this test)"
 
+docker run --rm --interactive --network none --entrypoint perl "$image" \
+  -I/usr/local/lib/mailbox-mirror - < "$repo_root/tests/imap-client-test.pl"
+
 docker run --detach \
   --name "$container_name" \
   --network none \
@@ -34,6 +38,8 @@ docker run --detach \
   --env HOST2=imap.destination.test \
   --env USER2=destination@example.test \
   --env PASSWORD2=destination-password \
+  --env UNRELATED_SECRET=unrelated-fake-value \
+  --env MAX_LOG_SIZE_MB=08 \
   --env RUN_ON_STARTUP=false \
   --env CRON_SCHEDULE=@hourly \
   "$image" >/dev/null
@@ -62,6 +68,11 @@ fi
 docker exec "$container_name" \
   grep -Fq '@hourly root /usr/local/bin/cron-runner.sh' /etc/cron.d/imapsync \
   || fail "entrypoint did not install the configured cron schedule"
+
+[[ "$(docker exec "$container_name" stat -c %a /etc/imapsync.env)" == 600 ]] || fail "cron credentials are not private"
+if docker exec "$container_name" grep -q UNRELATED_SECRET /etc/imapsync.env; then
+  fail "unrelated secret copied into cron"
+fi
 
 docker exec "$container_name" mkdir -p /tmp/fake-imapsync-bin
 docker exec "$container_name" ln -s /bin/true /tmp/fake-imapsync-bin/imapsync

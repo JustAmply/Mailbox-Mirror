@@ -4,92 +4,70 @@
 
 # Mailbox Mirror
 
-Mailbox Mirror runs `imapsync` on a cron schedule so one IMAP mailbox is mirrored into another. Use it when simple forwarding is not available and you want a small self-hosted sync.
+Copy mail from one IMAP mailbox to another, automatically every five minutes.
+Useful when your provider does not offer forwarding. By default, existing mail
+in the destination is kept; matching messages can have their flags updated.
 
-If your provider supports server-side forwarding, use that instead. It is simpler and usually more reliable than running your own sync container.
+## Start
 
-## Project Background
+You need Docker with Docker Compose and IMAP access to both mailboxes.
 
-This project started as a practical response to a very specific failure mode in the modern email stack: Gmail is shutting down Gmailify and POP-based fetching for external accounts, while Yahoo keeps simple forwarding behind tighter restrictions on the free tier. That combination removes the two obvious low-effort ways to keep third-party mail flowing into Gmail.
+1. Copy [`.env.example`](.env.example) to `.env`. For an existing installation,
+   keep your current `.env`; no configuration migration is needed.
+2. Fill in the six values. `1` means **source**, `2` means **destination**:
 
-I wanted a replacement that was boring in the good sense: self-hosted, inspectable, cheap to run, and based on proven IMAP behavior instead of another opaque mail bridge. The result is `Mailbox Mirror`: a small wrapper around `imapsync` that turns a one-off migration tool into a dependable recurring sync job.
+   ```dotenv
+   HOST1=imap.source.example
+   USER1=source@example.com
+   PASSWORD1='replace-me'
+   HOST2=imap.destination.example
+   USER2=destination@example.com
+   PASSWORD2='replace-me'
+   ```
 
-The core idea is straightforward but intentional. If forwarding is available, forwarding is still the smarter choice and should be preferred. But when Gmailify disappears, POP fetching goes away, and Yahoo will not forward for free, a scheduled IMAP-to-IMAP mirror is a clean fallback that keeps control on your side without inventing a custom mail system from scratch.
+   Use your provider's app password if required. Keep passwords quoted as shown
+   so `$` and `#` stay literal. For passwords containing a single quote, use
+   [password files](docs/configuration.md#password-files).
+3. Optional: add `DRY_RUN=true` to `.env` for a preview without copying mail.
+   If you already use advanced arguments, remove any `--nodry` override first.
+4. Start and watch the first sync:
 
-## Quick Start
+   ```bash
+   docker compose up -d
+   docker compose logs -f --tail 50
+   ```
 
-1. Copy `.env.example` to `.env`.
-2. Fill in the required source and destination credentials.
-3. Start the container:
+The first sync runs immediately, then every five minutes. TLS is enabled by default.
+Pressing Ctrl+C stops the log view; the container continues running.
 
-```bash
-docker compose up -d
-```
+If you enabled the preview, change `DRY_RUN` to `false` when satisfied, then run
+`docker compose up -d` again to start copying mail.
 
-4. Check the first run:
+## Everyday commands
 
-```bash
-docker compose logs -f mailbox-mirror
-```
+| Task | Command |
+| --- | --- |
+| Check whether the container is healthy | `docker compose ps` |
+| View recent activity | `docker compose logs --tail 100` |
+| Inspect the last sync result (JSON) | `docker compose exec mailbox-mirror mailbox-mirror-status` |
+| Apply changes to `.env` | `docker compose up -d` |
+| Update to the published image | `docker compose pull` then `docker compose up -d` |
+| Stop syncing | `docker compose stop` |
 
-Required values:
+## Common changes
 
-- `HOST1`, `USER1`, `PASSWORD1` for the source mailbox
-- `HOST2`, `USER2`, `PASSWORD2` for the destination mailbox
+Add only the settings you need to `.env`, then run `docker compose up -d`.
 
-Common optional values:
+| Goal | Setting |
+| --- | --- |
+| Sync every 15 minutes | `CRON_SCHEDULE=*/15 * * * *` |
+| Copy only the inbox | `FOLDER_FILTER=INBOX` |
+| Report unhealthy if no sync succeeds for 30 minutes | `HEALTHCHECK_MAX_AGE_MINUTES=30` |
+| Receive failure and recovery events | `WEBHOOK_URL=https://your-endpoint.example/events` |
 
-- `PORT1`, `PORT2`, `SSL1`, `SSL2` if you need non-default IMAP settings
-- `CRON_SCHEDULE` to change the sync interval
-- `RUN_ON_STARTUP=false` to skip the initial sync on container start
-- `DRY_RUN=true` for a safe first test without writing mail
+Allow enough time for the first copy before enabling a freshness limit.
+Webhooks expect a generic JSON receiver.
 
-Advanced-only values:
-
-- `LOCK_FILE` to share one lock across multiple containers
-- `AUTHMECH1`, `AUTHMECH2` to force an authentication mechanism
-- `FOLDER_FILTER` to sync only selected folders such as `INBOX`
-- `MAXAGE_DAYS` to limit how much old mail is scanned
-- `HEALTHCHECK_MAX_AGE_MINUTES` to fail health checks when sync is too old
-- `IMAPSYNC_EXTRA_ARGS` for extra `imapsync` flags
-- `MAX_LOG_SIZE_MB` to limit the active log file before rotation
-
-The container validates the documented runtime configuration on startup and before every mailbox run, so bad config fails fast.
-
-## Advanced Example
-
-The repo includes [`docker-compose.multi-mailbox.yml`](docker-compose.multi-mailbox.yml) for three staggered mailbox mirrors that share one lock file. It is meant for low-RAM setups where only one `imapsync` process should run at a time.
-
-1. Open `.env`.
-2. Uncomment and fill the `MAILBOX_A_*`, `MAILBOX_B_*`, and `MAILBOX_C_*` values in the advanced section.
-3. Start the advanced stack:
-
-```bash
-docker compose -f docker-compose.multi-mailbox.yml up -d
-```
-
-The advanced example keeps these defaults:
-
-- `RUN_ON_STARTUP=false` for all three containers
-- staggered schedules with 5-minute offsets
-- `FOLDER_FILTER=INBOX`
-- one shared `LOCK_FILE` volume
-
-If all three source mailboxes mirror into the same destination account, reuse the same `MAILBOX_*_HOST2`, `MAILBOX_*_USER2`, and `MAILBOX_*_PASSWORD2` values for each service.
-
-## Development Checks
-
-Run the fast contract checks with Bash and the Docker Compose plugin installed:
-
-```bash
-bash tests/test.sh
-```
-
-The checks validate shell syntax, runtime configuration, Sync Job state, complete Mailbox Run outcomes through a fake Imapsync Adapter, and documented Compose mappings and overrides. They do not connect to an IMAP server.
-
-To validate the built container lifecycle without connecting to an IMAP server:
-
-```bash
-docker build --tag mailbox-mirror:smoke-test .
-bash tests/container-smoke-test.sh
-```
+- [Multiple mailboxes](docs/configuration.md#multiple-mailboxes): separate setup template and commands.
+- [All settings and examples](docs/configuration.md): folders, limits, password files and explicit deletion mode.
+- [Development and tests](docs/development.md): build the current checkout and run the test suites.
