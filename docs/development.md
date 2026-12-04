@@ -40,3 +40,7 @@ Only `main` publishes images. Feature-branch pushes do not replace `latest`.
 
 The runtime image uses upstream imapsync and Mail::IMAPClient directly. Run the
 IMAP suite when updating the base image.
+
+Dependabot checks both Dockerfiles and GitHub Actions daily and opens pull
+requests for available updates. Image digests and action commit SHAs pin the
+revisions that CI tests.
