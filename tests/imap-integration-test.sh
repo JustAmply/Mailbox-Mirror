@@ -21,7 +21,7 @@ cleanup() {
       docker logs --tail 80 "$container" >&2 2>/dev/null || true
     done
   fi
-  docker rm -f "$run_container" "$source_container" "$destination_container" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$run_container" "$source_container" "$destination_container" >/dev/null 2>&1 || true
   docker network rm "$prefix" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
