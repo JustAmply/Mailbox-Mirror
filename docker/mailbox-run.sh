@@ -124,17 +124,11 @@ mailbox_run_execute() (
     _mailbox_run_log "Starting imapsync..."
   fi
 
-  local checkpoint_file=""
-  if [[ "${SYNC_MODE:-additive}" == additive && "$DRY_RUN" == false &&
-        -z "${MAXAGE_DAYS:-}" && -z "${IMAPSYNC_EXTRA_ARGS:-}" ]]; then
-    checkpoint_file="${sync_job_state_dir}/folder-checkpoints.json"
-  fi
-
   local -a execution=(bash -c '"$@" 2>&1 | tee "$MAILBOX_RUN_OUTPUT"; exit "${PIPESTATUS[0]}"' bash "${cmd[@]}")
   if [[ -n "${RUN_TIMEOUT_SECONDS:-}" ]]; then
     execution=(timeout --kill-after="${SHUTDOWN_GRACE_SECONDS:-10}s" "${RUN_TIMEOUT_SECONDS}s" "${execution[@]}")
   fi
-  MAILBOX_RUN_OUTPUT="${credential_dir}/output" MAILBOX_MIRROR_CHECKPOINT_FILE="$checkpoint_file" setsid "${execution[@]}" 9>&- 10>&- &
+  MAILBOX_RUN_OUTPUT="${credential_dir}/output" setsid "${execution[@]}" 9>&- 10>&- &
   adapter_pid=$!
   if wait "$adapter_pid"; then
     adapter_exit=0

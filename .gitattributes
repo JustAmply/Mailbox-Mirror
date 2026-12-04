@@ -1,2 +1,0 @@
-docker/imapsync-checkpoints.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
-docker/imapclient-fetch.patch text eol=lf whitespace=-blank-at-eol

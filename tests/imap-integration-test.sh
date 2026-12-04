@@ -8,7 +8,6 @@ prefix="mailbox-mirror-imap-${RANDOM}-$$"
 source_container="${prefix}-source"
 destination_container="${prefix}-destination"
 run_container="${prefix}-run"
-checkpoint_volume="${prefix}-checkpoints"
 run_options=()
 
 if [[ -n "${MSYSTEM:-}" ]]; then
@@ -23,7 +22,6 @@ cleanup() {
     done
   fi
   docker rm -f "$run_container" "$source_container" "$destination_container" >/dev/null 2>&1 || true
-  docker volume rm "$checkpoint_volume" >/dev/null 2>&1 || true
   docker network rm "$prefix" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -51,29 +49,11 @@ start_run() {
 }
 
 finish_run() {
-  local expected_unchanged="${1:-}" expected_search_check="${2:-}"
   local exit_code
   exit_code="$(timeout 120 docker wait "$run_container")"
   if [[ "$exit_code" != "0" ]]; then
     echo "not ok - real IMAP mailbox run exited with ${exit_code}" >&2
     return 1
-  fi
-  if [[ -n "$expected_unchanged" ]]; then
-    local output unchanged
-    output="$(docker logs "$run_container")"
-    unchanged="$(grep -c '^Folder unchanged:' <<< "$output" || true)"
-    if [[ "$unchanged" != "$expected_unchanged" ]]; then
-      echo "not ok - expected $expected_unchanged unchanged folders, got $unchanged" >&2
-      return 1
-    fi
-    local search_checked=false
-    if [[ "$output" == *"Checking SEARCH ALL works on both accounts."* ]]; then
-      search_checked=true
-    fi
-    if [[ -n "$expected_search_check" && "$search_checked" != "$expected_search_check" ]]; then
-      echo "not ok - SEARCH ALL compatibility check was $search_checked, expected $expected_search_check" >&2
-      return 1
-    fi
   fi
   docker rm "$run_container" >/dev/null
 }
@@ -87,35 +67,24 @@ start_run "--useuid"
 finish_run
 verify_mailboxes
 
-# Let the adapter activate CONDSTORE and persist checkpoints on a mounted state volume.
-run_options=(--mount "type=volume,source=${checkpoint_volume},target=/var/lib/imapsync")
 start_run
-finish_run 0 true
+finish_run
 verify_mailboxes
 start_run
-finish_run 3 false
-echo "ok - unchanged folders skip message scans and the search compatibility check"
-
-run_options+=(--env DRY_RUN=true)
-start_run
-finish_run 0
-run_options=(--mount "type=volume,source=${checkpoint_volume},target=/var/lib/imapsync")
+finish_run
+verify_mailboxes
+echo "ok - default matching recognizes existing mail after a UID-mode run and container replacement"
 
 docker exec "$source_container" python3 /test/mailbox.py change-flags Projects project
 start_run
-finish_run 2 true
+finish_run
 verify_mailboxes
 
-start_run
-finish_run 2
-start_run
-finish_run 3
 docker exec "$destination_container" python3 /test/mailbox.py change-flags
 start_run
-finish_run 2
+finish_run
 verify_mailboxes
-echo "ok - flag changes on either server invalidate the folder checkpoint"
-run_options=()
+echo "ok - flag changes on either server are reconciled"
 
 # Interrupt after at least one message arrived, while more are still pending.
 # Abrupt process loss models a crash; lifecycle signal handling has separate tests.
@@ -134,21 +103,21 @@ docker exec "$destination_container" python3 /test/mailbox.py replace-inbox-flag
 start_run
 finish_run
 verify_mailboxes
-echo "ok - bulk flag reconciliation restores distinct flag sets and clears removed flags"
+echo "ok - flag reconciliation restores distinct flag sets and clears removed flags"
 
 docker exec "$destination_container" python3 /test/mailbox.py seed-destination-only
-run_options=(--mount "type=volume,source=${checkpoint_volume},target=/var/lib/imapsync")
 start_run
-finish_run 2
-start_run
-finish_run 3
+finish_run
 docker exec "$source_container" python3 /test/mailbox.py verify-additive
-echo "ok - unchanged additive folders can contain destination-only mail"
+run_options=(--env SYNC_MODE=mirror --env ALLOW_DELETIONS=true --env DRY_RUN=true)
+start_run
+finish_run
+docker exec "$source_container" python3 /test/mailbox.py verify-additive
 run_options=(--env SYNC_MODE=mirror --env ALLOW_DELETIONS=true)
 start_run
 finish_run
 verify_mailboxes
-echo "ok - additive preserves and explicit mirror removes destination-only mail"
+echo "ok - additive and mirror dry runs preserve destination-only mail, while mirror mode removes it"
 
 run_options=(
   --env USER2=routed

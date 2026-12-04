@@ -2,7 +2,6 @@
 set -euo pipefail
 
 image="${1:-mailbox-mirror:smoke-test}"
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 container_name="mailbox-mirror-smoke-${RANDOM}-$$"
 
 if [[ -n "${MSYSTEM:-}" ]]; then
@@ -25,9 +24,6 @@ docker info >/dev/null 2>&1 \
   || fail "the Docker daemon must be running to run the container smoke test"
 docker image inspect "$image" >/dev/null 2>&1 \
   || fail "image not found: ${image} (build it before running this test)"
-
-docker run --rm --interactive --network none --entrypoint perl "$image" \
-  -I/usr/local/lib/mailbox-mirror - < "$repo_root/tests/imap-client-test.pl"
 
 docker run --detach \
   --name "$container_name" \
@@ -73,6 +69,9 @@ docker exec "$container_name" \
 if docker exec "$container_name" grep -q UNRELATED_SECRET /etc/imapsync.env; then
   fail "unrelated secret copied into cron"
 fi
+
+docker exec "$container_name" imapsync --version --noreleasecheck >/dev/null \
+  || fail "upstream imapsync could not start"
 
 docker exec "$container_name" mkdir -p /tmp/fake-imapsync-bin
 docker exec "$container_name" ln -s /bin/true /tmp/fake-imapsync-bin/imapsync
