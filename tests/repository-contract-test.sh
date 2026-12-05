@@ -14,7 +14,7 @@ while IFS= read -r -d '' file; do
     .env.example|.env.multi-mailbox.example) ;;
     *) echo "not ok - a local environment file is tracked: $file" >&2; exit 1 ;;
   esac
-done < <(git ls-files -z -- ':glob:**/.env' ':glob:**/.env.*')
+done < <(git ls-files -z -- ':(glob)**/.env' ':(glob)**/.env.*')
 
 awk -v placeholder="'replace-me'" '
   /^(MAILBOX_[ABC]_)?PASSWORD[12]=/ && $0 !~ ("=" placeholder "$") {

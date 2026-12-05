@@ -99,6 +99,7 @@ mailbox_options=(
   WEBHOOK_URL WEBHOOK_FAILURE_THRESHOLD HEALTHCHECK_MAX_AGE_MINUTES
   HEALTHCHECK_MAX_RUN_MINUTES RUN_TIMEOUT_SECONDS SHUTDOWN_GRACE_SECONDS LOCK_WAIT_SECONDS
 )
+single_mailbox_options=("${mailbox_options[@]}" CRON_SCHEDULE RUN_ON_STARTUP MAX_LOG_SIZE_MB LOCK_FILE TZ)
 while IFS= read -r mapping; do
   option="${mapping#MAILBOX_?_}"
   [[ " ${mailbox_options[*]} " == *" ${option} "* ]] \
@@ -106,17 +107,19 @@ while IFS= read -r mapping; do
 done < <(sed -nE 's/.*\$\{(MAILBOX_[ABC]_[A-Z0-9_]+)[:-].*/\1/p' "$fixture_dir/docker-compose.multi-mailbox.yml")
 
 {
-  for option in "${mailbox_options[@]}"; do
-    printf '%s=single-%s\n' "$option" "$option"
-    for mailbox in A B C; do
-      printf 'MAILBOX_%s_%s=mailbox-%s-%s\n' "$mailbox" "$option" "$mailbox" "$option"
+  for option in "${single_mailbox_options[@]}"; do
+    printf '%s=fake-single-%s\n' "$option" "$option"
+  done
+  for mailbox in A B C; do
+    for option in "${mailbox_options[@]}"; do
+      printf 'MAILBOX_%s_%s=fake-mailbox-%s-%s\n' "$mailbox" "$option" "$mailbox" "$option"
     done
   done
 } > "${fixture_dir}/.env"
 
 compose_config="$(docker compose --project-directory "$fixture_dir" config --format json)"
-for option in "${mailbox_options[@]}"; do
-  [[ "$compose_config" == *"\"${option}\": \"single-${option}\""* ]] \
+for option in "${single_mailbox_options[@]}"; do
+  [[ "$compose_config" == *"\"${option}\": \"fake-single-${option}\""* ]] \
     || fail "single mailbox did not receive ${option} from .env"
 done
 
@@ -125,7 +128,7 @@ for mailbox in A B C; do
   compose_config="$(docker compose --project-directory "$fixture_dir" \
     --file "${fixture_dir}/docker-compose.multi-mailbox.yml" config --format json "$service")"
   for option in "${mailbox_options[@]}"; do
-    [[ "$compose_config" == *"\"${option}\": \"mailbox-${mailbox}-${option}\""* ]] \
+    [[ "$compose_config" == *"\"${option}\": \"fake-mailbox-${mailbox}-${option}\""* ]] \
       || fail "${service} did not receive MAILBOX_${mailbox}_${option} from .env"
   done
 done
