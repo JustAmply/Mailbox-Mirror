@@ -8,6 +8,11 @@ SYNC_JOB_STATE_DIR="${fixture_dir}/state"
 SYNC_JOB_STATE_CRON_PID_FILE="${fixture_dir}/run/cron.pid"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docker/sync-job-state.sh"
 
+fixture_now=1700000000
+_sync_job_state_now() {
+  printf '%s\n' "$fixture_now"
+}
+
 fail() {
   echo "not ok - $*" >&2
   exit 1
@@ -78,7 +83,7 @@ assert_equal "2" "$(<"${SYNC_JOB_STATE_DIR}/consecutive_failures")" "skips must 
 assert_equal "1" "$(<"${SYNC_JOB_STATE_DIR}/consecutive_skips")" "skipped count"
 
 sync_job_state_record_mailbox_run_started
-printf '%s\n' "$(( $(date +%s) - 120 ))" > "${SYNC_JOB_STATE_DIR}/last_attempt_at"
+printf '%s\n' "$((fixture_now - 120))" > "${SYNC_JOB_STATE_DIR}/last_attempt_at"
 HEALTHCHECK_MAX_RUN_MINUTES=1
 assert_unhealthy "Active mailbox run is older than 1 minute(s)"
 unset HEALTHCHECK_MAX_RUN_MINUTES
@@ -88,7 +93,7 @@ assert_unhealthy "Active mailbox run process is not running"
 sync_job_state_record_mailbox_run_finished success 0 7
 [[ ! -e "${SYNC_JOB_STATE_DIR}/active_pid" ]] || fail "finished run retained active PID"
 assert_equal "7" "$(<"${SYNC_JOB_STATE_DIR}/last_messages_transferred")" "transferred messages"
-(( $(<"${SYNC_JOB_STATE_DIR}/last_duration_seconds") >= 120 )) || fail "duration not recorded"
+assert_equal "120" "$(<"${SYNC_JOB_STATE_DIR}/last_duration_seconds")" "recorded duration"
 
 status_json="$(SYNC_JOB_STATE_DIR="$SYNC_JOB_STATE_DIR" bash "$(dirname "${BASH_SOURCE[0]}")/../docker/status.sh")"
 printf '%s\n' "$status_json" | perl -MJSON::PP -0777 -e '
@@ -106,18 +111,18 @@ assert_file_matches "${SYNC_JOB_STATE_DIR}/last_dry_run_at" '^[0-9]+$'
 
 HEALTHCHECK_MAX_AGE_MINUTES=1
 sync_job_state_check_health
-printf '%s\n' "$(( $(date +%s) - 120 ))" > "${SYNC_JOB_STATE_DIR}/last_success_at"
+printf '%s\n' "$((fixture_now - 120))" > "${SYNC_JOB_STATE_DIR}/last_success_at"
 assert_unhealthy "Last successful mailbox run is older than 1 minute(s)"
 
 DRY_RUN=true
 sync_job_state_check_health
-printf '%s\n' "$(( $(date +%s) - 120 ))" > "${SYNC_JOB_STATE_DIR}/last_dry_run_at"
+printf '%s\n' "$((fixture_now - 120))" > "${SYNC_JOB_STATE_DIR}/last_dry_run_at"
 assert_unhealthy "Last successful dry run is older than 1 minute(s)"
 DRY_RUN=false
 
 rm "${SYNC_JOB_STATE_DIR}/last_success_at"
 sync_job_state_check_health
-printf '%s\n' "$(( $(date +%s) - 120 ))" > "${SYNC_JOB_STATE_DIR}/container_started_at"
+printf '%s\n' "$((fixture_now - 120))" > "${SYNC_JOB_STATE_DIR}/container_started_at"
 assert_unhealthy "No successful mailbox run recorded yet"
 
 printf '%s\n' "invalid" > "${SYNC_JOB_STATE_DIR}/last_success_at"
