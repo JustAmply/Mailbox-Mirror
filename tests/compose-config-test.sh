@@ -89,6 +89,47 @@ done
 [[ "$compose_config" == *'"WEBHOOK_URL": "https://monitor.example.test/single"'* && "$compose_config" == *'"WEBHOOK_FAILURE_THRESHOLD": "4"'* ]] || fail "single webhook overrides lost"
 [[ "$multi_compose_config" == *'"WEBHOOK_URL": "https://monitor.example.test/a"'* && "$multi_compose_config" == *'"WEBHOOK_FAILURE_THRESHOLD": "5"'* ]] || fail "multi webhook overrides lost"
 [[ "$compose_config" == *'"stop_grace_period": "30s"'* && "$multi_compose_config" == *'"stop_grace_period": "30s"'* ]] || fail "shutdown grace period lost"
+
+# Distinct values expose cross-wiring even if every service has the same keys.
+mailbox_options=(
+  HOST1 PORT1 USER1 PASSWORD1 PASSWORD1_FILE SSL1 AUTHMECH1
+  HOST2 PORT2 USER2 PASSWORD2 PASSWORD2_FILE SSL2 AUTHMECH2
+  DRY_RUN MAXAGE_DAYS IMAPSYNC_EXTRA_ARGS FOLDER_FILTER FOLDER_INCLUDE
+  FOLDER_EXCLUDE FOLDER_MAP DESTINATION_PREFIX SYNC_MODE ALLOW_DELETIONS
+  WEBHOOK_URL WEBHOOK_FAILURE_THRESHOLD HEALTHCHECK_MAX_AGE_MINUTES
+  HEALTHCHECK_MAX_RUN_MINUTES RUN_TIMEOUT_SECONDS SHUTDOWN_GRACE_SECONDS LOCK_WAIT_SECONDS
+)
+while IFS= read -r mapping; do
+  option="${mapping#MAILBOX_?_}"
+  [[ " ${mailbox_options[*]} " == *" ${option} "* ]] \
+    || fail "add a Compose override test for ${option}"
+done < <(sed -nE 's/.*\$\{(MAILBOX_[ABC]_[A-Z0-9_]+)[:-].*/\1/p' "$fixture_dir/docker-compose.multi-mailbox.yml")
+
+{
+  for option in "${mailbox_options[@]}"; do
+    printf '%s=single-%s\n' "$option" "$option"
+    for mailbox in A B C; do
+      printf 'MAILBOX_%s_%s=mailbox-%s-%s\n' "$mailbox" "$option" "$mailbox" "$option"
+    done
+  done
+} > "${fixture_dir}/.env"
+
+compose_config="$(docker compose --project-directory "$fixture_dir" config --format json)"
+for option in "${mailbox_options[@]}"; do
+  [[ "$compose_config" == *"\"${option}\": \"single-${option}\""* ]] \
+    || fail "single mailbox did not receive ${option} from .env"
+done
+
+for mailbox in A B C; do
+  service="mailbox-mirror-${mailbox,,}"
+  compose_config="$(docker compose --project-directory "$fixture_dir" \
+    --file "${fixture_dir}/docker-compose.multi-mailbox.yml" config --format json "$service")"
+  for option in "${mailbox_options[@]}"; do
+    [[ "$compose_config" == *"\"${option}\": \"mailbox-${mailbox}-${option}\""* ]] \
+      || fail "${service} did not receive MAILBOX_${mailbox}_${option} from .env"
+  done
+done
+
 # Exercise the actual onboarding templates, including Compose's file selection.
 example_dir="${fixture_dir}/examples"
 mkdir -p "$example_dir"
