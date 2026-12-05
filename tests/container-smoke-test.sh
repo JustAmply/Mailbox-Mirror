@@ -25,7 +25,7 @@ docker info >/dev/null 2>&1 \
 docker image inspect "$image" >/dev/null 2>&1 \
   || fail "image not found: ${image} (build it before running this test)"
 
-docker run --detach \
+docker create \
   --name "$container_name" \
   --network none \
   --env HOST1=imap.source.test \
@@ -39,6 +39,10 @@ docker run --detach \
   --env RUN_ON_STARTUP=false \
   --env CRON_SCHEDULE=@hourly \
   "$image" >/dev/null
+
+[[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$container_name")" == none ]] \
+  || fail "the smoke test container must use the isolated network mode"
+docker start "$container_name" >/dev/null
 
 health_output="healthcheck did not run"
 healthy=false
