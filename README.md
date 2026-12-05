@@ -4,44 +4,29 @@
 
 # Mailbox Mirror
 
-Copy mail from one IMAP mailbox to another, automatically every five minutes.
-Useful when your provider does not offer forwarding. By default, existing mail
-in the destination is kept; matching messages can have their flags updated.
+Copy mail from one IMAP mailbox to another. The default setup uses TLS, syncs
+immediately and then every five minutes, and keeps destination-only mail.
 
 ## Start
 
 You need Docker with Docker Compose and IMAP access to both mailboxes.
 
-1. Copy [`.env.example`](.env.example) to `.env`. For an existing installation,
-   keep your current `.env`; no configuration migration is needed.
-2. Fill in the six values. `1` means **source**, `2` means **destination**:
-
-   ```dotenv
-   HOST1=imap.source.example
-   USER1=source@example.com
-   PASSWORD1='replace-me'
-   HOST2=imap.destination.example
-   USER2=destination@example.com
-   PASSWORD2='replace-me'
-   ```
-
-   Use your provider's app password if required. Keep passwords quoted as shown
-   so `$` and `#` stay literal. For passwords containing a single quote, use
-   [password files](docs/configuration.md#password-files).
-3. Optional: add `DRY_RUN=true` to `.env` for a preview without copying mail.
-   If you already use advanced arguments, remove any `--nodry` override first.
-4. Start and watch the first sync:
+1. Copy [`.env.example`](.env.example) to `.env` for a new installation. Keep your
+   existing `.env` when updating.
+2. Fill in the host, user and password for the source (`1`) and destination (`2`).
+   Use your provider's app password if required. Leave passwords single-quoted
+   so `$` and `#` stay literal. Use a password file if the password contains a
+   single quote. See [password files](docs/configuration.md#password-files).
+3. For an optional preview, add `DRY_RUN=true` and remove any `--nodry` override.
+4. Start and watch the first sync.
 
    ```bash
    docker compose up -d
    docker compose logs -f --tail 50
    ```
 
-The first sync runs immediately, then every five minutes. TLS is enabled by default.
-Pressing Ctrl+C stops the log view; the container continues running.
-
-If you enabled the preview, change `DRY_RUN` to `false` when satisfied, then run
-`docker compose up -d` again to start copying mail.
+Press Ctrl+C to leave the logs. After a successful preview, set `DRY_RUN=false`
+and apply the change.
 
 ## Everyday commands
 
@@ -54,20 +39,8 @@ If you enabled the preview, change `DRY_RUN` to `false` when satisfied, then run
 | Update to the published image | `docker compose pull` then `docker compose up -d` |
 | Stop syncing | `docker compose stop` |
 
-## Common changes
+## More setup options
 
-Add only the settings you need to `.env`, then run `docker compose up -d`.
-
-| Goal | Setting |
-| --- | --- |
-| Sync every 15 minutes | `CRON_SCHEDULE=*/15 * * * *` |
-| Copy only the inbox | `FOLDER_FILTER=INBOX` |
-| Report unhealthy if no sync succeeds for 30 minutes | `HEALTHCHECK_MAX_AGE_MINUTES=30` |
-| Receive failure and recovery events | `WEBHOOK_URL=https://your-endpoint.example/events` |
-
-Allow enough time for the first copy before enabling a freshness limit.
-Webhooks expect a generic JSON receiver.
-
-- [Multiple mailboxes](docs/configuration.md#multiple-mailboxes): separate setup template and commands.
-- [All settings and examples](docs/configuration.md): folders, limits, password files and explicit deletion mode.
-- [Development and tests](docs/development.md): build the current checkout and run the test suites.
+- [Multiple mailboxes](docs/configuration.md#multiple-mailboxes)
+- [Configuration and examples](docs/configuration.md)
+- [Development and tests](docs/development.md)
