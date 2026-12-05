@@ -100,6 +100,37 @@ mailbox_options=(
   HEALTHCHECK_MAX_RUN_MINUTES RUN_TIMEOUT_SECONDS SHUTDOWN_GRACE_SECONDS LOCK_WAIT_SECONDS
 )
 single_mailbox_options=("${mailbox_options[@]}" CRON_SCHEDULE RUN_ON_STARTUP MAX_LOG_SIZE_MB LOCK_FILE TZ)
+
+documented_options="$(awk -F '|' '
+  /^## Settings reference$/ { reference = 1; next }
+  /^## / { reference = 0 }
+  reference && /^\|/ {
+    settings = $2
+    while (match(settings, /`[A-Z][A-Z0-9_]*`/)) {
+      print substr(settings, RSTART + 1, RLENGTH - 2)
+      settings = substr(settings, RSTART + RLENGTH)
+    }
+  }
+' "${repo_root}/docs/configuration.md" | LC_ALL=C sort -u)"
+expected_options="$(printf '%s\n' "${single_mailbox_options[@]}" | LC_ALL=C sort -u)"
+if [[ "$documented_options" != "$expected_options" ]]; then
+  diff -u <(printf '%s\n' "$expected_options") <(printf '%s\n' "$documented_options") || true
+  fail "the settings reference must match the tested public environment options"
+fi
+
+for example in .env.example .env.multi-mailbox.example; do
+  while IFS= read -r setting; do
+    if [[ "$example" == .env.multi-mailbox.example ]]; then
+      [[ "$setting" == COMPOSE_FILE ]] && continue
+      [[ "$setting" == MAILBOX_[ABC]_* ]] || fail "${example} must prefix ${setting}"
+      setting="${setting#MAILBOX_?_}"
+      [[ " ${mailbox_options[*]} " == *" ${setting} "* ]] || fail "unknown mailbox setting ${setting}"
+    else
+      [[ " ${single_mailbox_options[*]} " == *" ${setting} "* ]] || fail "unknown setting ${setting}"
+    fi
+  done < <(sed -nE 's/^(#[[:space:]]*)?([A-Z][A-Z0-9_]*)=.*/\2/p' "${repo_root}/${example}")
+done
+
 while IFS= read -r mapping; do
   option="${mapping#MAILBOX_?_}"
   [[ " ${mailbox_options[*]} " == *" ${option} "* ]] \
