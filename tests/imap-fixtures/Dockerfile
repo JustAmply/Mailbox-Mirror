@@ -1,4 +1,4 @@
-FROM dovecot/dovecot:2.4.5-root@sha256:f5b0afa9a3298ea84f4a6dd9afdb4be3361a985fd4a54c4c0aca4f5c31472eb2
+FROM dovecot/dovecot:2.4.5-root@sha256:29d872466817e9f1bc5b4bb9a9702d16c4c56a42c934cfa32393b86ac4dbc2c2
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 \
