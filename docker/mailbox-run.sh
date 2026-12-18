@@ -13,6 +13,32 @@ _mailbox_run_log() {
   fi
 }
 
+_mailbox_run_is_message_id_host() {
+  local host="${1,,}"
+  host="${host%.}"
+  [[ "$host" =~ (^|\.)(yahoo\.[a-z0-9.-]+|yahoodns\.net|gmail\.com|googlemail\.com)$ ]]
+}
+
+_mailbox_run_uses_message_id_header_matching() {
+  local arg
+  local -a extra_args=()
+
+  if ! _mailbox_run_is_message_id_host "${HOST1:-}" && ! _mailbox_run_is_message_id_host "${HOST2:-}"; then
+    return 1
+  fi
+
+  if [[ -n "${IMAPSYNC_EXTRA_ARGS:-}" ]]; then
+    read -r -a extra_args <<< "${IMAPSYNC_EXTRA_ARGS}"
+    for arg in "${extra_args[@]}"; do
+      case "$arg" in
+        --useheader|--useheader=*|--nouseheader) return 1 ;;
+      esac
+    done
+  fi
+
+  return 0
+}
+
 _mailbox_run_build_command() {
   local -n mailbox_run_command_ref="$1"
   mailbox_run_command_ref=(
@@ -39,6 +65,9 @@ _mailbox_run_build_command() {
   if [[ -n "${MAXAGE_DAYS:-}" ]]; then mailbox_run_command_ref+=(--maxage "$MAXAGE_DAYS"); fi
   if sync_job_state_is_dry_run; then mailbox_run_command_ref+=(--dry); fi
   mailbox_folder_options_append "$1"
+  if _mailbox_run_uses_message_id_header_matching; then
+    mailbox_run_command_ref+=(--useheader Message-Id)
+  fi
   if [[ -n "${IMAPSYNC_EXTRA_ARGS:-}" ]]; then
     local extra_args
     read -r -a extra_args <<< "${IMAPSYNC_EXTRA_ARGS}"

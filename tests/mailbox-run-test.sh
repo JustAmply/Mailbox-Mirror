@@ -340,6 +340,46 @@ test_zero_synced_folders_without_filter_succeeds() {
   assert_equal "success" "$(<"${SYNC_JOB_STATE_DIR}/last_status")" "unfiltered zero folders status"
 }
 
+test_provider_message_id_matching_and_override() {
+  reset_run
+  HOST1=imap.mail.yahoo.com
+  HOST2=imap.gmail.com
+  export HOST1 HOST2
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  grep -Fxq -- '--useheader' "$FAKE_IMAPSYNC_ARGS" || fail "Yahoo/Gmail should enable --useheader"
+  grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "Yahoo/Gmail should match on Message-Id"
+
+  reset_run
+  HOST1=imap.mail.yahoo.co.jp
+  HOST2=imap.example.test
+  export HOST1 HOST2
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "Yahoo host1 should enable Message-Id matching"
+
+  reset_run
+  HOST1=imap.source.test
+  HOST2=imap.gmail.com
+  export HOST1 HOST2
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "Gmail host2 should enable Message-Id matching"
+
+  reset_run
+  HOST1=imap.mail.yahoo.com
+  HOST2=imap.gmail.com
+  IMAPSYNC_EXTRA_ARGS='--useheader Received'
+  export HOST1 HOST2 IMAPSYNC_EXTRA_ARGS
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  ! grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "explicit --useheader override should suppress automatic Message-Id"
+
+  reset_run
+  HOST1=imap.mail.yahoo.com
+  HOST2=imap.gmail.com
+  IMAPSYNC_EXTRA_ARGS='--nouseheader'
+  export HOST1 HOST2 IMAPSYNC_EXTRA_ARGS
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  ! grep -Fxq -- '--useheader' "$FAKE_IMAPSYNC_ARGS" || fail "explicit --nouseheader should suppress automatic --useheader"
+}
+
 test_legacy_dry_argument
 test_password_files
 test_successful_mailbox_run
@@ -356,5 +396,6 @@ test_dry_run_with_missing_folder_fails_run
 test_adapter_symbolic_error_and_recovery_clears_last_error
 test_matching_folder_filter_succeeds
 test_zero_synced_folders_without_filter_succeeds
+test_provider_message_id_matching_and_override
 
 echo "ok - mailbox run contract"
