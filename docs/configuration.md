@@ -116,6 +116,10 @@ DESTINATION_PREFIX=Source/
 ```
 
 - `FOLDER_INCLUDE` and `FOLDER_FILTER` both select exact source folders.
+- When `FOLDER_FILTER` or `FOLDER_INCLUDE` is set, the run fails (marking the
+  container unhealthy) if any requested folder is missing or ignored on the
+  source server or if `imapsync` reports zero synced folders (for example,
+  case-sensitive mismatches such as `INBOX` vs Yahoo's `Inbox`).
 - `FOLDER_MAP` routes selected folders. An explicit destination is a complete
   name and bypasses the prefix.
 - Include the destination's folder separator in `DESTINATION_PREFIX`. Setting a

@@ -129,3 +129,13 @@ run_options=(
 start_run
 finish_run
 docker exec "$source_container" python3 /test/mailbox.py verify-routing
+
+run_options=(--env FOLDER_FILTER=MissingFolder)
+start_run
+missing_exit="$(timeout 120 docker wait "$run_container")"
+if [[ "$missing_exit" == "0" ]]; then
+  echo "not ok - unmatched FOLDER_FILTER should fail the mailbox run" >&2
+  exit 1
+fi
+docker rm "$run_container" >/dev/null
+echo "ok - unmatched folder filter fails real IMAP run"

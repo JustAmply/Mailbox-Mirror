@@ -46,6 +46,40 @@ _mailbox_run_build_command() {
   fi
 }
 
+_mailbox_run_has_explicit_folder_selection() {
+  local line
+  if [[ -n "${FOLDER_FILTER:-}" ]]; then
+    return 0
+  fi
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && return 0
+  done <<< "${FOLDER_INCLUDE:-}"
+  return 1
+}
+
+_mailbox_run_check_selected_folders() {
+  local output_file="$1"
+  local ignored_line folders_synced
+
+  if ! _mailbox_run_has_explicit_folder_selection || [[ ! -f "$output_file" ]]; then
+    return 0
+  fi
+
+  ignored_line="$(grep -Em 1 '^Host1: warning! ignoring folder .* because it is not in host1 whole folders list\.' "$output_file" || true)"
+  if [[ -n "$ignored_line" ]]; then
+    _mailbox_run_log "Configured folder selection failed: ${ignored_line}" >&2
+    return 1
+  fi
+
+  folders_synced="$(sed -nE 's/^Folders synced[[:space:]]*:[[:space:]]*([0-9]+\/[0-9]+).*/\1/p' "$output_file" | tail -n 1)"
+  if [[ "$folders_synced" =~ ^0/[0-9]+$ ]]; then
+    _mailbox_run_log "Configured folder selection synced no folders (Folders synced: ${folders_synced})." >&2
+    return 1
+  fi
+
+  return 0
+}
+
 mailbox_run_execute() (
   local lock_file="${LOCK_FILE:-/tmp/imapsync.lock}"
   local run_result="failure"
@@ -131,6 +165,11 @@ mailbox_run_execute() (
   MAILBOX_RUN_OUTPUT="${credential_dir}/output" setsid "${execution[@]}" 9>&- 10>&- &
   adapter_pid=$!
   if wait "$adapter_pid"; then
+    if ! _mailbox_run_check_selected_folders "${credential_dir}/output"; then
+      adapter_exit=1
+      run_result="failure"
+      return 1
+    fi
     adapter_exit=0
     run_result="success"
     if sync_job_state_is_dry_run; then run_result="dry_run"; fi
