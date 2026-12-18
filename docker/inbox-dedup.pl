@@ -15,16 +15,24 @@ sub secret {
 sub imap {
     my ($h, $p, $ssl, $u, $pw) = @_;
     my $tls = (!defined $ssl || $ssl eq '' || $ssl eq 'true') ? 1 : 0;
-    my $c = Mail::IMAPClient->new(
-        Server   => $h,
-        Port     => ($p && $p ne '' ? int($p) : ($tls ? 993 : 143)),
-        Ssl      => $tls,
-        User     => $u,
-        Password => $pw,
-        Uid      => 1,
-        Timeout  => 30,
-    ) or die "IMAP connect $h failed: $@\n";
-    return $c;
+    my $port = ($p && $p ne '' ? int($p) : ($tls ? 993 : 143));
+    my $delay = defined($ENV{INBOX_DEDUP_RETRY_DELAY}) ? int($ENV{INBOX_DEDUP_RETRY_DELAY}) : 3;
+    my $err = '';
+    for my $attempt (1 .. 2) {
+        my $c = Mail::IMAPClient->new(
+            Server   => $h,
+            Port     => $port,
+            Ssl      => $tls,
+            User     => $u,
+            Password => $pw,
+            Uid      => 1,
+            Timeout  => 30,
+        );
+        return $c if $c;
+        $err = $@ // 'unknown error';
+        sleep $delay if $attempt == 1 && $delay > 0;
+    }
+    die "IMAP connect $h failed: $err\n";
 }
 
 sub list_folders {

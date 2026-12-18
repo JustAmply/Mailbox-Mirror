@@ -468,13 +468,18 @@ EOF
   FOLDER_FILTER=INBOX
   SYNC_FLAGS=false
   FAKE_IMAP_CONNECT_FAIL=1
+  INBOX_DEDUP_RETRY_DELAY=0
   PERL5LIB="${fixture_dir}/perl5"
-  export FOLDER_FILTER SYNC_FLAGS FAKE_IMAP_CONNECT_FAIL PERL5LIB
-  mailbox_run_execute > "${fixture_dir}/run.log" 2>&1
-  ! grep -Fxq -- '--search1' "$FAKE_IMAPSYNC_ARGS" \
-    || fail "failed pre-check should fall back without --search1"
-  grep -Fq "Destination special-use deduplication pre-check failed" "${fixture_dir}/run.log" \
-    || fail "failed pre-check should log warning"
+  export FOLDER_FILTER SYNC_FLAGS FAKE_IMAP_CONNECT_FAIL INBOX_DEDUP_RETRY_DELAY PERL5LIB
+  if mailbox_run_execute > "${fixture_dir}/run.log" 2>&1; then
+    fail "failed dedup pre-check must abort the run instead of re-delivering archived mail"
+  fi
+  [[ ! -e "$FAKE_IMAPSYNC_ARGS" ]] \
+    || fail "imapsync must not run when dedup pre-check fails"
+  assert_equal "failure" "$(<"${SYNC_JOB_STATE_DIR}/last_status")" "failed dedup pre-check status"
+  grep -Fq "aborting sync to avoid re-delivering archived mail" "${SYNC_JOB_STATE_DIR}/last_error" \
+    || fail "failed dedup pre-check should record last_error"
+  unset INBOX_DEDUP_RETRY_DELAY
 }
 
 test_legacy_dry_argument

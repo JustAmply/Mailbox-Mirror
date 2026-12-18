@@ -98,12 +98,11 @@ _mailbox_run_build_command() {
     mailbox_run_command_ref+=(--useheader Message-Id)
   fi
   local dedup_search1=""
-  if dedup_search1="$(_mailbox_run_compute_inbox_dedup_search1)"; then
-    if [[ -n "$dedup_search1" ]]; then
-      mailbox_run_command_ref+=(--search1 "$dedup_search1")
-    fi
-  else
-    _mailbox_run_log "Destination special-use deduplication pre-check failed; continuing with standard sync." >&2
+  if ! dedup_search1="$(_mailbox_run_compute_inbox_dedup_search1)"; then
+    return 1
+  fi
+  if [[ -n "$dedup_search1" ]]; then
+    mailbox_run_command_ref+=(--search1 "$dedup_search1")
   fi
   if [[ -n "${IMAPSYNC_EXTRA_ARGS:-}" ]]; then
     local extra_args
@@ -306,7 +305,11 @@ mailbox_run_execute() (
   if [[ -z "${PASSWORD2_FILE:-}" ]]; then
     (umask 077; printf '%s\n' "$PASSWORD2" > "$mailbox_password_file2") || return
   fi
-  _mailbox_run_build_command cmd
+  if ! _mailbox_run_build_command cmd; then
+    run_error="Destination special-use deduplication pre-check failed; aborting sync to avoid re-delivering archived mail"
+    _mailbox_run_log "$run_error" >&2
+    return 1
+  fi
 
   if sync_job_state_is_dry_run; then
     _mailbox_run_log "Starting imapsync in dry-run mode..."
