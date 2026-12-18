@@ -144,6 +144,32 @@ c.logout()
 '
 echo "ok - mixed-case Inbox filter syncs INBOX on real IMAP server"
 
+run_options=(--env USER2=noresync --env FOLDER_FILTER=INBOX --env SYNC_FLAGS=false)
+start_run
+finish_run
+docker exec "$destination_container" python3 -c '
+import imaplib
+c = imaplib.IMAP4("localhost")
+c.login("noresync", "FAKE-integration-password")
+assert c.select("INBOX")[0] == "OK"
+uid = c.uid("search", None, "HEADER", "Message-ID", "inbox-unread")[1][0].split()[0]
+assert c.uid("store", uid, "+FLAGS.SILENT", "(\\Seen)")[0] == "OK"
+c.logout()
+'
+start_run
+finish_run
+docker exec "$destination_container" python3 -c '
+import imaplib
+c = imaplib.IMAP4("localhost")
+c.login("noresync", "FAKE-integration-password")
+assert c.select("INBOX", readonly=True)[0] == "OK"
+uid = c.uid("search", None, "HEADER", "Message-ID", "inbox-unread")[1][0].split()[0]
+flags = c.uid("fetch", uid, "(FLAGS)")[1][0]
+assert b"\\Seen" in flags, f"Expected \\Seen to be preserved with SYNC_FLAGS=false, got {flags}"
+c.logout()
+'
+echo "ok - SYNC_FLAGS=false preserves destination read state across syncs"
+
 run_options=(--env FOLDER_FILTER=projects)
 start_run
 wrong_case_exit="$(timeout 120 docker wait "$run_container")"

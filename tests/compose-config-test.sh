@@ -40,12 +40,14 @@ FOLDER_INCLUDE=Sent Items
 DESTINATION_PREFIX=Single/
 SYNC_MODE=mirror
 ALLOW_DELETIONS=true
+SYNC_FLAGS=false
 MAILBOX_A_FOLDER_INCLUDE=Sent Items
 MAILBOX_A_FOLDER_EXCLUDE=^Spam$
 MAILBOX_A_FOLDER_MAP=Sent Items=Archive/Sent
 MAILBOX_A_DESTINATION_PREFIX=Source/
 MAILBOX_A_SYNC_MODE=mirror
 MAILBOX_A_ALLOW_DELETIONS=true
+MAILBOX_A_SYNC_FLAGS=false
 MAILBOX_A_FOLDER_FILTER=
 WEBHOOK_URL=https://monitor.example.test/single
 WEBHOOK_FAILURE_THRESHOLD=4
@@ -80,10 +82,10 @@ done
 for entry in '"RUN_TIMEOUT_SECONDS": "902"' '"LOCK_WAIT_SECONDS": "42"' '"HEALTHCHECK_MAX_AGE_MINUTES": "31"' '"HEALTHCHECK_MAX_RUN_MINUTES": "82"' '"SHUTDOWN_GRACE_SECONDS": "11"'; do
   [[ "$multi_compose_config" == *"$entry"* ]] || fail "multi mailbox override lost: $entry"
 done
-for entry in '"FOLDER_INCLUDE": "Sent Items"' '"DESTINATION_PREFIX": "Single/"' '"SYNC_MODE": "mirror"' '"ALLOW_DELETIONS": "true"'; do
+for entry in '"FOLDER_INCLUDE": "Sent Items"' '"DESTINATION_PREFIX": "Single/"' '"SYNC_MODE": "mirror"' '"ALLOW_DELETIONS": "true"' '"SYNC_FLAGS": "false"'; do
   [[ "$compose_config" == *"$entry"* ]] || fail "folder override lost: $entry"
 done
-for entry in '"FOLDER_INCLUDE": "Sent Items"' '"FOLDER_EXCLUDE": "^Spam$$"' '"FOLDER_MAP": "Sent Items=Archive/Sent"' '"DESTINATION_PREFIX": "Source/"' '"SYNC_MODE": "mirror"' '"ALLOW_DELETIONS": "true"' '"FOLDER_FILTER": ""' '"FOLDER_FILTER": "INBOX"'; do
+for entry in '"FOLDER_INCLUDE": "Sent Items"' '"FOLDER_EXCLUDE": "^Spam$$"' '"FOLDER_MAP": "Sent Items=Archive/Sent"' '"DESTINATION_PREFIX": "Source/"' '"SYNC_MODE": "mirror"' '"ALLOW_DELETIONS": "true"' '"SYNC_FLAGS": "false"' '"FOLDER_FILTER": ""' '"FOLDER_FILTER": "INBOX"'; do
   [[ "$multi_compose_config" == *"$entry"* ]] || fail "multi folder override/default lost: $entry"
 done
 [[ "$compose_config" == *'"WEBHOOK_URL": "https://monitor.example.test/single"'* && "$compose_config" == *'"WEBHOOK_FAILURE_THRESHOLD": "4"'* ]] || fail "single webhook overrides lost"
@@ -95,7 +97,7 @@ mailbox_options=(
   HOST1 PORT1 USER1 PASSWORD1 PASSWORD1_FILE SSL1 AUTHMECH1
   HOST2 PORT2 USER2 PASSWORD2 PASSWORD2_FILE SSL2 AUTHMECH2
   DRY_RUN MAXAGE_DAYS IMAPSYNC_EXTRA_ARGS FOLDER_FILTER FOLDER_INCLUDE
-  FOLDER_EXCLUDE FOLDER_MAP DESTINATION_PREFIX SYNC_MODE ALLOW_DELETIONS
+  FOLDER_EXCLUDE FOLDER_MAP DESTINATION_PREFIX SYNC_MODE ALLOW_DELETIONS SYNC_FLAGS
   WEBHOOK_URL WEBHOOK_FAILURE_THRESHOLD HEALTHCHECK_MAX_AGE_MINUTES
   HEALTHCHECK_MAX_RUN_MINUTES RUN_TIMEOUT_SECONDS SHUTDOWN_GRACE_SECONDS LOCK_WAIT_SECONDS
 )

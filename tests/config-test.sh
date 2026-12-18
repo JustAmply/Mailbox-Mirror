@@ -20,7 +20,7 @@ assert_equal() {
 
 reset_env() {
   unset HOST1 USER1 PASSWORD1 HOST2 USER2 PASSWORD2 PASSWORD1_FILE PASSWORD2_FILE
-  unset PORT1 PORT2 SSL1 SSL2 MAXAGE_DAYS DRY_RUN
+  unset PORT1 PORT2 SSL1 SSL2 MAXAGE_DAYS DRY_RUN SYNC_FLAGS
   unset CRON_SCHEDULE RUN_ON_STARTUP MAX_LOG_SIZE_MB HEALTHCHECK_MAX_AGE_MINUTES
 }
 
@@ -54,6 +54,7 @@ test_defaults() {
   assert_equal "false" "$DRY_RUN" "dry-run default"
   assert_equal "true" "$SSL1" "source TLS default"
   assert_equal "true" "$SSL2" "destination TLS default"
+  assert_equal "true" "$SYNC_FLAGS" "sync flags default"
   assert_equal "10" "$MAX_LOG_SIZE_MB" "log size default"
 }
 
@@ -69,6 +70,9 @@ test_invalid_boolean() {
   set_required_env
   DRY_RUN=yes
   assert_invalid "Invalid boolean value for DRY_RUN: yes (expected true or false)"
+  DRY_RUN=false
+  SYNC_FLAGS=yes
+  assert_invalid "Invalid boolean value for SYNC_FLAGS: yes (expected true or false)"
 }
 
 test_invalid_port() {

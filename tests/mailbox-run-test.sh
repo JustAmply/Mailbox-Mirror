@@ -29,7 +29,7 @@ reset_run() {
   rm -rf "$SYNC_JOB_STATE_DIR"
   rm -f "${fixture_dir}/imapsync.args" "${fixture_dir}/run.log"
   unset HOST1 USER1 PASSWORD1 HOST2 USER2 PASSWORD2 PASSWORD1_FILE PASSWORD2_FILE
-  unset PORT1 PORT2 SSL1 SSL2 AUTHMECH1 AUTHMECH2 FOLDER_FILTER FOLDER_INCLUDE MAXAGE_DAYS
+  unset PORT1 PORT2 SSL1 SSL2 AUTHMECH1 AUTHMECH2 FOLDER_FILTER FOLDER_INCLUDE MAXAGE_DAYS SYNC_FLAGS
   unset DRY_RUN IMAPSYNC_EXTRA_ARGS CRON_SCHEDULE RUN_ON_STARTUP MAX_LOG_SIZE_MB
   unset HEALTHCHECK_MAX_AGE_MINUTES FAKE_IMAPSYNC_OUTPUT
   HOST1=imap.source.test
@@ -377,7 +377,22 @@ test_provider_message_id_matching_and_override() {
   IMAPSYNC_EXTRA_ARGS='--nouseheader'
   export HOST1 HOST2 IMAPSYNC_EXTRA_ARGS
   mailbox_run_execute > "${fixture_dir}/run.log"
+  reset_run
+  HOST1=imap.mail.yahoo.com
+  HOST2=imap.gmail.com
+  IMAPSYNC_EXTRA_ARGS='--nouseheader'
+  export HOST1 HOST2 IMAPSYNC_EXTRA_ARGS
+  mailbox_run_execute > "${fixture_dir}/run.log"
   ! grep -Fxq -- '--useheader' "$FAKE_IMAPSYNC_ARGS" || fail "explicit --nouseheader should suppress automatic --useheader"
+
+  reset_run
+  HOST1=imap.mail.yahoo.com
+  HOST2=imap.gmail.com
+  SYNC_FLAGS=false
+  export HOST1 HOST2 SYNC_FLAGS
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  grep -Fxq -- '--noresyncflags' "$FAKE_IMAPSYNC_ARGS" || fail "SYNC_FLAGS=false should pass --noresyncflags"
+  grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "Yahoo/Gmail with SYNC_FLAGS=false should still pass Message-Id"
 }
 
 test_legacy_dry_argument

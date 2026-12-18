@@ -26,6 +26,7 @@ Time and size limits are positive whole numbers; `LOCK_WAIT_SECONDS` also accept
 | `MAXAGE_DAYS` | Unset | Limit the age of messages considered by imapsync |
 | `SYNC_MODE` | `additive` | Preserve destination-only messages; `mirror` opts into deletion |
 | `ALLOW_DELETIONS` | `false` | Required for `SYNC_MODE=mirror` |
+| `SYNC_FLAGS` | `true` | Resync read and custom flags from source; `false` preserves destination flag changes |
 | `HEALTHCHECK_MAX_AGE_MINUTES` | Unset | Detect missing successful runs |
 | `HEALTHCHECK_MAX_RUN_MINUTES` | Unset | Detect an overlong active run |
 | `RUN_TIMEOUT_SECONDS` | Unset | Terminate an overlong adapter execution |
@@ -120,6 +121,10 @@ DESTINATION_PREFIX=Source/
   case-insensitively per RFC 3501/9051 (working with both `INBOX` and providers
   like Yahoo that list `Inbox`); all other folder names are matched literally
   and case-sensitively.
+- When `HOST1` or `HOST2` is a Yahoo or Gmail server, Mailbox Mirror
+  automatically passes `--useheader Message-Id` (unless `--useheader` or
+  `--nouseheader` is already set in `IMAPSYNC_EXTRA_ARGS`), because Yahoo's
+  `HEADER.FIELDS` responses omit `Received` headers that Gmail returns.
 - When `FOLDER_FILTER` or `FOLDER_INCLUDE` is set, the run fails (marking the
   container unhealthy) if any requested folder is missing on the source server
   or zero folders are synced, recording an actionable `last_error` (including
@@ -130,7 +135,14 @@ DESTINATION_PREFIX=Source/
 - Include the destination's folder separator in `DESTINATION_PREFIX`. Setting a
   prefix disables automatic special-folder mapping.
 
-Additive mode also updates flags on matching messages. A source move copies mail
+Additive mode (`SYNC_FLAGS=true`) also resyncs flags on matching messages. For
+inbox-aggregation workflows (such as reading Yahoo mail in Gmail without logging
+into Yahoo), set `SYNC_FLAGS=false` (`--noresyncflags`) so read/starred changes
+in the destination are preserved across syncs. Note that without a persistent
+cache volume (`--usecache`), archiving or deleting a message in Gmail while it
+remains in the source `Inbox` causes `imapsync` to re-deliver it to `INBOX` as
+long as it falls within `MAXAGE_DAYS`; keeping `MAXAGE_DAYS` short limits that
+window without requiring extra storage. A source move copies mail
 to the new folder and leaves the old destination copy. Built-in modes leave
 source mail intact.
 

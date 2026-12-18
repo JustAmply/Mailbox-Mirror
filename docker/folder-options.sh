@@ -15,6 +15,13 @@ mailbox_folder_options_validate() {
       return 1
       ;;
   esac
+  case "${SYNC_FLAGS:-true}" in
+    true|false) ;;
+    *)
+      mailbox_mirror_config_error "Invalid SYNC_FLAGS (expected true or false)"
+      return 1
+      ;;
+  esac
   if [[ "${SYNC_MODE:-additive}" == mirror && "${ALLOW_DELETIONS:-false}" != true ]]; then
     mailbox_mirror_config_error "SYNC_MODE=mirror requires ALLOW_DELETIONS=true"
     return 1
@@ -87,5 +94,8 @@ mailbox_folder_options_append() {
   fi
   if [[ "${SYNC_MODE:-additive}" == mirror ]]; then
     folder_options_command_ref+=(--delete2 --expunge2)
+  fi
+  if [[ "${SYNC_FLAGS:-true}" == false ]]; then
+    folder_options_command_ref+=(--noresyncflags)
   fi
 }

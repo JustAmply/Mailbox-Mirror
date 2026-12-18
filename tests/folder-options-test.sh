@@ -11,7 +11,7 @@ fail() {
 }
 
 reset_options() {
-  unset FOLDER_INCLUDE FOLDER_EXCLUDE FOLDER_MAP DESTINATION_PREFIX SYNC_MODE ALLOW_DELETIONS
+  unset FOLDER_INCLUDE FOLDER_EXCLUDE FOLDER_MAP DESTINATION_PREFIX SYNC_MODE ALLOW_DELETIONS SYNC_FLAGS
 }
 
 assert_invalid() {
@@ -60,6 +60,14 @@ assert_invalid "unknown sync mode accepted"
 SYNC_MODE=additive
 ALLOW_DELETIONS=yes
 assert_invalid "invalid deletion boolean accepted"
+ALLOW_DELETIONS=false
+SYNC_FLAGS=maybe
+assert_invalid "invalid SYNC_FLAGS boolean accepted"
+SYNC_FLAGS=false
+mailbox_folder_options_validate
+command_args=(imapsync)
+mailbox_folder_options_append command_args
+[[ "${command_args[*]}" == 'imapsync --noresyncflags' ]] || fail "SYNC_FLAGS=false must pass --noresyncflags"
 
 reset_options
 DESTINATION_PREFIX=$'Folder\n'
