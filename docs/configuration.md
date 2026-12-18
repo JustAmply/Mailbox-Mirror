@@ -136,13 +136,14 @@ DESTINATION_PREFIX=Source/
   prefix disables automatic special-folder mapping.
 
 Additive mode (`SYNC_FLAGS=true`) also resyncs flags on matching messages. For
-inbox-aggregation workflows (such as reading Yahoo mail in Gmail without logging
-into Yahoo), set `SYNC_FLAGS=false` (`--noresyncflags`) so read/starred changes
-in the destination are preserved across syncs. Note that without a persistent
-cache volume (`--usecache`), archiving or deleting a message in Gmail while it
-remains in the source `Inbox` causes `imapsync` to re-deliver it to `INBOX` as
-long as it falls within `MAXAGE_DAYS`; keeping `MAXAGE_DAYS` short limits that
-window without requiring extra storage. A source move copies mail
+inbox-aggregation workflows (such as reading and archiving Yahoo mail in Gmail
+without logging into Yahoo), set `SYNC_FLAGS=false` (`--noresyncflags`) so
+read/starred changes in the destination are preserved across syncs. When
+mirroring only `INBOX` to a Gmail destination in additive mode without custom
+`--search`/`--search1` flags, Mailbox Mirror automatically checks Gmail's
+`\All`, `\Trash`, and `\Junk` folders (`[Gmail]/All Mail`, Trash, Spam) by
+`Message-ID` so messages you already archived or trashed in Gmail are not
+re-delivered to `INBOX` without requiring a local cache volume. A source move copies mail
 to the new folder and leaves the old destination copy. Built-in modes leave
 source mail intact.
 

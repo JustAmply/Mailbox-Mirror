@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 mailbox_run_lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_mailbox_run_lib_dir="$mailbox_run_lib_dir"
 source "${mailbox_run_lib_dir}/config.sh"
 source "${mailbox_run_lib_dir}/sync-job-state.sh"
 unset mailbox_run_lib_dir
@@ -13,10 +14,55 @@ _mailbox_run_log() {
   fi
 }
 
+_mailbox_run_is_gmail_host() {
+  local host="${1,,}"
+  host="${host%.}"
+  [[ "$host" =~ (^|\.)(gmail\.com|googlemail\.com)$ ]]
+}
+
 _mailbox_run_is_message_id_host() {
   local host="${1,,}"
   host="${host%.}"
-  [[ "$host" =~ (^|\.)(yahoo\.[a-z0-9.-]+|yahoodns\.net|gmail\.com|googlemail\.com)$ ]]
+  [[ "$host" =~ (^|\.)(yahoo\.[a-z0-9.-]+|yahoodns\.net)$ ]] || _mailbox_run_is_gmail_host "$host"
+}
+
+_mailbox_run_selects_only_inbox() {
+  local line include_count=0
+
+  [[ -z "${FOLDER_EXCLUDE:-}" && -z "${FOLDER_MAP:-}" && -z "${DESTINATION_PREFIX:-}" ]] || return 1
+
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    [[ "${line^^}" == "INBOX" ]] || return 1
+    include_count=$((include_count + 1))
+  done <<< "${FOLDER_INCLUDE:-}"
+
+  if [[ -n "${FOLDER_FILTER:-}" ]]; then
+    [[ "${FOLDER_FILTER^^}" == "INBOX" ]] || return 1
+    return 0
+  fi
+
+  (( include_count > 0 ))
+}
+
+_mailbox_run_compute_gmail_search1() {
+  local arg
+  local -a extra_args=()
+
+  [[ "${SYNC_MODE:-additive}" == "additive" ]] || return 0
+  _mailbox_run_selects_only_inbox || return 0
+  _mailbox_run_is_gmail_host "${HOST2:-}" || return 0
+
+  if [[ -n "${IMAPSYNC_EXTRA_ARGS:-}" ]]; then
+    read -r -a extra_args <<< "${IMAPSYNC_EXTRA_ARGS}"
+    for arg in "${extra_args[@]}"; do
+      case "$arg" in
+        --search|--search=*|--search1|--search1=*) return 0 ;;
+      esac
+    done
+  fi
+
+  perl "${_mailbox_run_lib_dir}/gmail-search1.pl" "$mailbox_password_file1" "$mailbox_password_file2"
 }
 
 _mailbox_run_uses_message_id_header_matching() {
@@ -67,6 +113,14 @@ _mailbox_run_build_command() {
   mailbox_folder_options_append "$1"
   if _mailbox_run_uses_message_id_header_matching; then
     mailbox_run_command_ref+=(--useheader Message-Id)
+  fi
+  local gmail_search1=""
+  if gmail_search1="$(_mailbox_run_compute_gmail_search1)"; then
+    if [[ -n "$gmail_search1" ]]; then
+      mailbox_run_command_ref+=(--search1 "$gmail_search1")
+    fi
+  else
+    _mailbox_run_log "Gmail archive deduplication pre-check failed; continuing with standard sync." >&2
   fi
   if [[ -n "${IMAPSYNC_EXTRA_ARGS:-}" ]]; then
     local extra_args

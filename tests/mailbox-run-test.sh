@@ -30,8 +30,9 @@ reset_run() {
   rm -f "${fixture_dir}/imapsync.args" "${fixture_dir}/run.log"
   unset HOST1 USER1 PASSWORD1 HOST2 USER2 PASSWORD2 PASSWORD1_FILE PASSWORD2_FILE
   unset PORT1 PORT2 SSL1 SSL2 AUTHMECH1 AUTHMECH2 FOLDER_FILTER FOLDER_INCLUDE MAXAGE_DAYS SYNC_FLAGS
+  unset SYNC_MODE ALLOW_DELETIONS FOLDER_EXCLUDE FOLDER_MAP DESTINATION_PREFIX
   unset DRY_RUN IMAPSYNC_EXTRA_ARGS CRON_SCHEDULE RUN_ON_STARTUP MAX_LOG_SIZE_MB
-  unset HEALTHCHECK_MAX_AGE_MINUTES FAKE_IMAPSYNC_OUTPUT
+  unset HEALTHCHECK_MAX_AGE_MINUTES FAKE_IMAPSYNC_OUTPUT PERL5LIB FAKE_IMAP_CASE FAKE_IMAP_CONNECT_FAIL
   HOST1=imap.source.test
   USER1=source@example.test
   PASSWORD1=source-password
@@ -395,6 +396,151 @@ test_provider_message_id_matching_and_override() {
   grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "Yahoo/Gmail with SYNC_FLAGS=false should still pass Message-Id"
 }
 
+test_gmail_archive_deduplication_search1() {
+  mkdir -p "${fixture_dir}/perl5/Mail"
+  cat > "${fixture_dir}/perl5/Mail/IMAPClient.pm" <<'EOF'
+package Mail::IMAPClient;
+use strict;
+use warnings;
+
+sub new {
+    my ($class, %args) = @_;
+    if ($ENV{FAKE_IMAP_CONNECT_FAIL}) {
+        $@ = "simulated IMAP failure";
+        return undef;
+    }
+    return bless { server => $args{Server}, folder => '' }, $class;
+}
+sub list {
+    my ($self) = @_;
+    if ($self->{server} =~ /yahoo/) {
+        return ('* LIST (\HasNoChildren) "/" "Inbox"' . "\r\n");
+    }
+    return (
+        '* LIST (\HasNoChildren) "/" "INBOX"' . "\r\n",
+        '* LIST (\All \HasNoChildren) "/" "[Gmail]/Alle Nachrichten"' . "\r\n",
+        '* LIST (\HasNoChildren \Trash) "/" "[Gmail]/Papierkorb"' . "\r\n",
+        '* LIST (\HasNoChildren \Junk) "/" "[Gmail]/Spam"' . "\r\n",
+    );
+}
+sub examine {
+    my ($self, $folder) = @_;
+    $self->{folder} = $folder;
+    return 1;
+}
+sub sentsince {
+    my ($self) = @_;
+    return (101, 104) if ($ENV{FAKE_IMAP_CASE} // '') eq 'all_archived';
+    return (101, 102, 103, 104, 105, 106);
+}
+sub messages { return shift->sentsince(@_); }
+sub search {
+    my ($self, $query) = @_;
+    $@ = '';
+    my %map;
+    if ($self->{folder} eq '[Gmail]/Alle Nachrichten') {
+        %map = (201 => '<archived@ex>', 203 => '<in-inbox@ex>');
+    } elsif ($self->{folder} eq '[Gmail]/Papierkorb') {
+        %map = (301 => '<trashed@ex>');
+    } elsif ($self->{folder} eq 'INBOX') {
+        %map = (401 => '<in-inbox@ex>');
+    }
+    my @hits;
+    for my $uid (sort { $a <=> $b } keys %map) {
+        my $mid = $map{$uid};
+        push @hits, $uid if index(lc($query), lc($mid)) >= 0;
+    }
+    return @hits;
+}
+sub parse_headers {
+    my ($self, $uids) = @_;
+    my %data = (
+        101 => { 'Message-Id' => ['<ARCHIVED@ex>'] },
+        102 => { 'Message-Id' => ['<new1@ex>'] },
+        103 => { 'Message-Id' => ['<in-inbox@ex>'] },
+        104 => { 'Message-Id' => ['<trashed@ex>'] },
+        105 => { 'Message-Id' => ['<new2@ex>'] },
+        106 => {},
+        201 => { 'Message-Id' => ['<archived@ex>'] },
+        203 => { 'Message-Id' => ['<in-inbox@ex>'] },
+        301 => { 'Message-Id' => ['<trashed@ex>'] },
+        401 => { 'Message-Id' => ['<in-inbox@ex>'] },
+    );
+    my %out;
+    for my $uid (@{$uids}) {
+        $out{$uid} = $data{$uid} || {};
+    }
+    return \%out;
+}
+sub logout { return 1; }
+1;
+EOF
+
+  perl -I"${fixture_dir}/perl5" -c "${repo_root}/docker/gmail-search1.pl" >/dev/null 2>&1 \
+    || fail "gmail-search1.pl syntax check failed"
+
+  reset_run
+  HOST1=imap.mail.yahoo.com
+  HOST2=imap.gmail.com
+  FOLDER_FILTER=INBOX
+  MAXAGE_DAYS=7
+  SYNC_FLAGS=false
+  PERL5LIB="${fixture_dir}/perl5"
+  export HOST1 HOST2 FOLDER_FILTER MAXAGE_DAYS SYNC_FLAGS PERL5LIB
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  grep -Fxq -- 'UID 102,105:106' "$FAKE_IMAPSYNC_ARGS" \
+    || fail "SYNC_FLAGS=false should filter archived/trashed/in-inbox UIDs via --search1"
+
+  reset_run
+  HOST1=imap.mail.yahoo.com
+  HOST2=imap.gmail.com
+  FOLDER_FILTER=INBOX
+  MAXAGE_DAYS=7
+  SYNC_FLAGS=true
+  PERL5LIB="${fixture_dir}/perl5"
+  export HOST1 HOST2 FOLDER_FILTER MAXAGE_DAYS SYNC_FLAGS PERL5LIB
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  grep -Fxq -- 'UID 102:103,105:106' "$FAKE_IMAPSYNC_ARGS" \
+    || fail "SYNC_FLAGS=true should keep INBOX UIDs for flag resync while skipping archived/trashed"
+
+  reset_run
+  HOST1=imap.mail.yahoo.com
+  HOST2=imap.gmail.com
+  FOLDER_FILTER=INBOX
+  SYNC_FLAGS=false
+  FAKE_IMAP_CASE=all_archived
+  PERL5LIB="${fixture_dir}/perl5"
+  export HOST1 HOST2 FOLDER_FILTER SYNC_FLAGS FAKE_IMAP_CASE PERL5LIB
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  grep -Fxq -- 'BEFORE 01-Jan-1970' "$FAKE_IMAPSYNC_ARGS" \
+    || fail "all-archived mailbox should pass BEFORE 01-Jan-1970"
+
+  reset_run
+  HOST1=imap.mail.yahoo.com
+  HOST2=imap.gmail.com
+  FOLDER_FILTER=INBOX
+  SYNC_MODE=mirror
+  ALLOW_DELETIONS=true
+  PERL5LIB="${fixture_dir}/perl5"
+  export HOST1 HOST2 FOLDER_FILTER SYNC_MODE ALLOW_DELETIONS PERL5LIB
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  ! grep -Fxq -- '--search1' "$FAKE_IMAPSYNC_ARGS" \
+    || fail "mirror mode must not skip archived host1 messages"
+
+  reset_run
+  HOST1=imap.mail.yahoo.com
+  HOST2=imap.gmail.com
+  FOLDER_FILTER=INBOX
+  FAKE_IMAP_CONNECT_FAIL=1
+  PERL5LIB="${fixture_dir}/perl5"
+  export HOST1 HOST2 FOLDER_FILTER FAKE_IMAP_CONNECT_FAIL PERL5LIB
+  mailbox_run_execute > "${fixture_dir}/run.log" 2>&1
+  ! grep -Fxq -- '--search1' "$FAKE_IMAPSYNC_ARGS" \
+    || fail "failed pre-check should fall back without --search1"
+  grep -Fq "Gmail archive deduplication pre-check failed" "${fixture_dir}/run.log" \
+    || fail "failed pre-check should log warning"
+}
+
 test_legacy_dry_argument
 test_password_files
 test_successful_mailbox_run
@@ -412,5 +558,6 @@ test_adapter_symbolic_error_and_recovery_clears_last_error
 test_matching_folder_filter_succeeds
 test_zero_synced_folders_without_filter_succeeds
 test_provider_message_id_matching_and_override
+test_gmail_archive_deduplication_search1
 
 echo "ok - mailbox run contract"
