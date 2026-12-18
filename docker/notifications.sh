@@ -58,7 +58,7 @@ _sync_job_notify() (
     use warnings;
     my ($event, $reason, $directory) = @ARGV;
     my %payload = (event => $event, reason => $reason);
-    for my $field (qw(last_status last_exit_code consecutive_failures consecutive_skips
+    for my $field (qw(last_status last_error last_exit_code consecutive_failures consecutive_skips
         last_success_at last_dry_run_at last_duration_seconds last_messages_transferred)) {
       my $value;
       if (open my $file, "<", "$directory/$field") {
@@ -66,7 +66,7 @@ _sync_job_notify() (
         close $file;
         chomp $value if defined $value;
       }
-      if ($field ne "last_status") {
+      if ($field ne "last_status" && $field ne "last_error") {
         $value = defined($value) && $value =~ /^\d+$/ ? 0 + $value : undef;
       }
       $payload{$field} = $value;

@@ -99,7 +99,8 @@ Use freshness monitoring to detect mailboxes that repeatedly lose access to the
 shared lock. The lock does not guarantee wait order.
 
 For status history across container replacement, mount a separate volume per
-mailbox at `/var/lib/imapsync`. Status JSON uses `null` for unavailable metrics.
+mailbox at `/var/lib/imapsync`. Status JSON uses `null` for unavailable metrics
+and reports `last_error` for failed runs.
 
 ## Folders and deletion
 
@@ -115,11 +116,15 @@ FOLDER_MAP='Sent Items=Archive/Sent'
 DESTINATION_PREFIX=Source/
 ```
 
-- `FOLDER_INCLUDE` and `FOLDER_FILTER` both select exact source folders.
+- `FOLDER_INCLUDE` and `FOLDER_FILTER` select source folders. `INBOX` is matched
+  case-insensitively per RFC 3501/9051 (working with both `INBOX` and providers
+  like Yahoo that list `Inbox`); all other folder names are matched literally
+  and case-sensitively.
 - When `FOLDER_FILTER` or `FOLDER_INCLUDE` is set, the run fails (marking the
-  container unhealthy) if any requested folder is missing or ignored on the
-  source server or if `imapsync` reports zero synced folders (for example,
-  case-sensitive mismatches such as `INBOX` vs Yahoo's `Inbox`).
+  container unhealthy) if any requested folder is missing on the source server
+  or zero folders are synced, recording an actionable `last_error` (including
+  available source folders and case suggestions) in logs, healthcheck output,
+  `mailbox-mirror-status`, and webhook alerts.
 - `FOLDER_MAP` routes selected folders. An explicit destination is a complete
   name and bypasses the prefix.
 - Include the destination's folder separator in `DESTINATION_PREFIX`. Setting a
@@ -144,7 +149,8 @@ cache across container replacements. Existing duplicates require separate cleanu
 
 Set `WEBHOOK_URL` to an HTTP(S) endpoint accepting generic JSON POST requests.
 The monitor sends an `alert` per incident and a `recovery` after a successful
-run. Alert reasons are `failure`, `stale` and `run_timeout`. The monitor retries
+run. Alert reasons are `failure`, `stale` and `run_timeout`, and payloads
+include `last_error` when present. The monitor retries
 failed deliveries on the next check. Allow for duplicates if the acknowledgment
 is lost.
 

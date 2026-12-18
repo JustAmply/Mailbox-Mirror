@@ -99,7 +99,7 @@ test_optional_configuration_reaches_adapter() {
   mailbox_run_execute > "${fixture_dir}/run.log"
 
   local expected_args
-  expected_args=$'--host1\nimap.source.test\n--user1\nsource@example.test\n--passfile1\nsource-password\n--host2\nimap.destination.test\n--user2\ndestination@example.test\n--passfile2\ndestination-password\n--automap\n--syncinternaldates\n--nofoldersizes\n--noreleasecheck\n--port1\n1143\n--port2\n2993\n--ssl2\n--authmech1\nLOGIN\n--authmech2\nXOAUTH2\n--folder\nINBOX\n--maxage\n30\n--dry\n--delete2\n--expunge2\n--releasecheck'
+  expected_args=$'--host1\nimap.source.test\n--user1\nsource@example.test\n--passfile1\nsource-password\n--host2\nimap.destination.test\n--user2\ndestination@example.test\n--passfile2\ndestination-password\n--automap\n--syncinternaldates\n--nofoldersizes\n--noreleasecheck\n--port1\n1143\n--port2\n2993\n--ssl2\n--authmech1\nLOGIN\n--authmech2\nXOAUTH2\n--include\n(?i)^INBOX$\n--maxage\n30\n--dry\n--delete2\n--expunge2\n--releasecheck'
   assert_equal "$expected_args" "$(<"$FAKE_IMAPSYNC_ARGS")" "optional adapter arguments"
   [[ "$(<"${SYNC_JOB_STATE_DIR}/last_status")" == dry_run ]] || fail "dry run status missing"
   [[ ! -f "${SYNC_JOB_STATE_DIR}/last_success_at" ]] || fail "dry run recorded real success"
@@ -172,10 +172,32 @@ test_legacy_dry_argument() {
   [[ ! -f "${SYNC_JOB_STATE_DIR}/last_success_at" ]] || fail 'legacy dry run recorded success'
 }
 
-test_ignored_folder_filter_fails_run() {
+test_inbox_and_non_inbox_folder_filter_args() {
+  reset_run
+  FOLDER_FILTER=Inbox
+  export FOLDER_FILTER
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  grep -Fxq '(?i)^INBOX$' "$FAKE_IMAPSYNC_ARGS" || fail "Inbox should emit case-insensitive include"
+
+  reset_run
+  FOLDER_FILTER='Sent Items'
+  export FOLDER_FILTER
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  grep -Fxq 'Sent Items' "$FAKE_IMAPSYNC_ARGS" || fail "non-INBOX folder should use --folder"
+  ! grep -Fxq '(?i)^INBOX$' "$FAKE_IMAPSYNC_ARGS" || fail "non-INBOX folder must not add INBOX include"
+
   reset_run
   FOLDER_FILTER=INBOX
-  FAKE_IMAPSYNC_OUTPUT=$'Host1: warning! ignoring folder INBOX because it is not in host1 whole folders list.\nFolders synced                          : 0/0 synced'
+  FOLDER_INCLUDE=Inbox
+  export FOLDER_FILTER FOLDER_INCLUDE
+  mailbox_run_execute > "${fixture_dir}/run.log"
+  assert_equal "1" "$(grep -Fxc '(?i)^INBOX$' "$FAKE_IMAPSYNC_ARGS")" "deduplicated INBOX include"
+}
+
+test_ignored_folder_filter_fails_run() {
+  reset_run
+  FOLDER_FILTER=sent
+  FAKE_IMAPSYNC_OUTPUT=$'Host1: folders list (first the raw imap format then the [X] = [Y]):\n[Archive]\n[Inbox]\n[Sent]\n\nHost2: folders list (first the raw imap format then the [X] = [Y]):\n[INBOX]\n\nHost1: warning! ignoring folder sent because it is not in host1 whole folders list.\nFolders synced                          : 0/0 synced'
   export FOLDER_FILTER FAKE_IMAPSYNC_OUTPUT
 
   local output="" run_exit=0
@@ -188,8 +210,41 @@ test_ignored_folder_filter_fails_run() {
   assert_equal "1" "$run_exit" "ignored folder filter exit code"
   assert_equal "failure" "$(<"${SYNC_JOB_STATE_DIR}/last_status")" "ignored folder filter status"
   assert_equal "1" "$(<"${SYNC_JOB_STATE_DIR}/last_exit_code")" "ignored folder filter recorded exit code"
-  grep -Fq "Configured folder selection failed" <<< "$output" \
-    || fail "ignored folder filter error should be logged"
+  grep -Fq "Selected source folder not found on host1: 'sent' (did you mean 'Sent'?). Available folders: Archive, Inbox, Sent" <<< "$output" \
+    || fail "ignored folder filter error should suggest case match and available folders"
+  assert_equal "Selected source folder not found on host1: 'sent' (did you mean 'Sent'?). Available folders: Archive, Inbox, Sent" \
+    "$(<"${SYNC_JOB_STATE_DIR}/last_error")" "recorded last_error"
+
+  local health_output=""
+  sync_job_state_record_cron_started "$$"
+  if health_output="$(sync_job_state_check_health 2>&1)"; then
+    fail "healthcheck should fail after folder error"
+  fi
+  grep -Fq "did you mean 'Sent'?" <<< "$health_output" || fail "healthcheck output missing suggestion"
+
+  local status_json
+  status_json="$(SYNC_JOB_STATE_DIR="$SYNC_JOB_STATE_DIR" bash "${repo_root}/docker/status.sh")"
+  grep -Fq '"last_error" : "Selected source folder not found on host1:' <<< "$status_json" \
+    || fail "status JSON missing last_error"
+}
+
+test_unmatched_inbox_include_fails_run() {
+  reset_run
+  FOLDER_FILTER=INBOX
+  FAKE_IMAPSYNC_OUTPUT=$'Host1: folders list (first the raw imap format then the [X] = [Y]):\n[Archive]\n\nHost2: folders list (first the raw imap format then the [X] = [Y]):\n[INBOX]\n\nIncluding folders matching pattern (?i)^INBOX$\n\nFolders synced                          : 0/0 synced'
+  export FOLDER_FILTER FAKE_IMAPSYNC_OUTPUT
+
+  local output="" run_exit=0
+  if output="$(mailbox_run_execute 2>&1)"; then
+    fail "unmatched INBOX include should fail the mailbox run"
+  else
+    run_exit=$?
+  fi
+
+  assert_equal "1" "$run_exit" "unmatched INBOX include exit code"
+  assert_equal "failure" "$(<"${SYNC_JOB_STATE_DIR}/last_status")" "unmatched INBOX include status"
+  grep -Fq "Selected source folder not found on host1: 'INBOX'. Available folders: Archive" <<< "$output" \
+    || fail "unmatched INBOX include error should list available folders"
 }
 
 test_partially_ignored_folder_include_fails_run() {
@@ -229,8 +284,8 @@ test_zero_synced_folders_with_filter_fails_run() {
 test_dry_run_with_missing_folder_fails_run() {
   reset_run
   DRY_RUN=true
-  FOLDER_FILTER=INBOX
-  FAKE_IMAPSYNC_OUTPUT=$'Host1: warning! ignoring folder INBOX because it is not in host1 whole folders list.\nFolders synced                          : 0/0 synced'
+  FOLDER_FILTER=Missing
+  FAKE_IMAPSYNC_OUTPUT=$'Host1: warning! ignoring folder Missing because it is not in host1 whole folders list.\nFolders synced                          : 0/0 synced'
   export DRY_RUN FOLDER_FILTER FAKE_IMAPSYNC_OUTPUT
 
   local run_exit=0
@@ -245,10 +300,28 @@ test_dry_run_with_missing_folder_fails_run() {
   [[ ! -e "${SYNC_JOB_STATE_DIR}/last_dry_run_at" ]] || fail "failed dry run recorded dry_run_at"
 }
 
+test_adapter_symbolic_error_and_recovery_clears_last_error() {
+  reset_run
+  FAKE_IMAPSYNC_EXIT=161
+  FAKE_IMAPSYNC_OUTPUT='Exiting with return value 161 (EXIT_AUTHENTICATION_FAILURE_USER1) 1/50 nb_errors/max_errors PID 123'
+  export FAKE_IMAPSYNC_EXIT FAKE_IMAPSYNC_OUTPUT
+
+  if mailbox_run_execute > "${fixture_dir}/run.log" 2>&1; then
+    fail "adapter auth failure should fail"
+  fi
+  assert_equal "imapsync exited with code 161 (EXIT_AUTHENTICATION_FAILURE_USER1)" \
+    "$(<"${SYNC_JOB_STATE_DIR}/last_error")" "symbolic adapter error recorded"
+
+  FAKE_IMAPSYNC_EXIT=0
+  FAKE_IMAPSYNC_OUTPUT='Folders synced                          : 1/1 synced'
+  mailbox_run_execute > "${fixture_dir}/run.log" 2>&1
+  [[ ! -e "${SYNC_JOB_STATE_DIR}/last_error" ]] || fail "successful run should clear last_error"
+}
+
 test_matching_folder_filter_succeeds() {
   reset_run
   FOLDER_FILTER=Inbox
-  FAKE_IMAPSYNC_OUTPUT=$'Folders synced                          : 1/1 synced\nMessages transferred                    : 2'
+  FAKE_IMAPSYNC_OUTPUT=$'Including folders matching pattern (?i)^INBOX$\n[Inbox]\n\nFolders synced                          : 1/1 synced\nMessages transferred                    : 2'
   export FOLDER_FILTER FAKE_IMAPSYNC_OUTPUT
 
   mailbox_run_execute > "${fixture_dir}/run.log"
@@ -274,10 +347,13 @@ test_optional_configuration_reaches_adapter
 test_invalid_configuration_fails_run
 test_active_lock_skips_adapter
 test_adapter_failure_fails_run
+test_inbox_and_non_inbox_folder_filter_args
 test_ignored_folder_filter_fails_run
+test_unmatched_inbox_include_fails_run
 test_partially_ignored_folder_include_fails_run
 test_zero_synced_folders_with_filter_fails_run
 test_dry_run_with_missing_folder_fails_run
+test_adapter_symbolic_error_and_recovery_clears_last_error
 test_matching_folder_filter_succeeds
 test_zero_synced_folders_without_filter_succeeds
 

@@ -50,10 +50,26 @@ sync_job_state_record_mailbox_run_started() {
   _sync_job_state_write "${sync_job_state_dir}/last_status" "running"
 }
 
+_sync_job_state_sanitize_error() {
+  local message="$1"
+  message="${message//$'\r'/ }"
+  message="${message//$'\n'/ }"
+  message="${message//$'\t'/ }"
+  while [[ "$message" == *"  "* ]]; do
+    message="${message//  / }"
+  done
+  message="${message# }"
+  message="${message% }"
+  if (( ${#message} > 300 )); then
+    message="${message:0:297}..."
+  fi
+  printf '%s' "$message"
+}
+
 sync_job_state_record_mailbox_run_finished() {
   local result="$1"
-  local exit_code="${2:-0}" messages="${3:-${MAILBOX_RUN_MESSAGES_TRANSFERRED:-}}"
-  local now started_at failures=0 skips=0
+  local exit_code="${2:-0}" messages="${3:-${MAILBOX_RUN_MESSAGES_TRANSFERRED:-}}" error_message="${4:-}"
+  local now started_at failures=0 skips=0 sanitized_error=""
   now="$(_sync_job_state_now)"
 
   if [[ -f "${sync_job_state_dir}/consecutive_failures" ]]; then
@@ -66,11 +82,13 @@ sync_job_state_record_mailbox_run_finished() {
   case "$result" in
     success)
       _sync_job_state_write "${sync_job_state_dir}/last_success_at" "$now"
+      rm -f "${sync_job_state_dir}/last_error"
       failures=0
       skips=0
       ;;
     dry_run)
       _sync_job_state_write "${sync_job_state_dir}/last_dry_run_at" "$now"
+      rm -f "${sync_job_state_dir}/last_error"
       failures=0
       skips=0
       ;;
@@ -81,6 +99,12 @@ sync_job_state_record_mailbox_run_finished() {
       exit_code="${2:-1}"
       failures=$((failures + 1))
       skips=0
+      sanitized_error="$(_sync_job_state_sanitize_error "$error_message")"
+      if [[ -n "$sanitized_error" ]]; then
+        _sync_job_state_write "${sync_job_state_dir}/last_error" "$sanitized_error"
+      else
+        rm -f "${sync_job_state_dir}/last_error"
+      fi
       ;;
     *)
       _sync_job_state_error "Invalid mailbox run result: ${result}"
@@ -150,7 +174,11 @@ sync_job_state_check_health() {
         fi
         ;;
       failure)
-        _sync_job_state_error "Last mailbox run failed"
+        if [[ -f "${sync_job_state_dir}/last_error" && -s "${sync_job_state_dir}/last_error" ]]; then
+          _sync_job_state_error "Last mailbox run failed: $(<"${sync_job_state_dir}/last_error")"
+        else
+          _sync_job_state_error "Last mailbox run failed"
+        fi
         return 1
         ;;
       *)

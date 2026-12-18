@@ -41,13 +41,30 @@ mailbox_folder_options_validate() {
   done <<< "${FOLDER_MAP:-}"
 }
 
+mailbox_folder_options_append_source_folder() {
+  local -n source_folder_command_ref="$1"
+  local folder="$2"
+  local existing
+
+  # RFC 3501/9051 defines INBOX case-insensitively (e.g., INBOX vs Yahoo's Inbox),
+  # whereas imapsync --folder matches the server LIST name case-sensitively.
+  if [[ "${folder^^}" == "INBOX" ]]; then
+    for existing in "${source_folder_command_ref[@]}"; do
+      [[ "$existing" == '(?i)^INBOX$' ]] && return 0
+    done
+    source_folder_command_ref+=(--include '(?i)^INBOX$')
+  else
+    source_folder_command_ref+=(--folder "$folder")
+  fi
+}
+
 mailbox_folder_options_append() {
   local -n folder_options_command_ref="$1"
   local value prefix
 
   while IFS= read -r value; do
     [[ -n "$value" ]] || continue
-    folder_options_command_ref+=(--folder "$value")
+    mailbox_folder_options_append_source_folder "$1" "$value"
   done <<< "${FOLDER_INCLUDE:-}"
   while IFS= read -r value; do
     [[ -n "$value" ]] || continue

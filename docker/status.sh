@@ -7,7 +7,7 @@ exec perl -MJSON::PP -e '
   use warnings;
   my $directory = shift;
   my %status;
-  for my $field (qw(last_status container_started_at last_attempt_at last_finished_at
+  for my $field (qw(last_status last_error container_started_at last_attempt_at last_finished_at
       last_success_at last_dry_run_at last_duration_seconds last_exit_code
       consecutive_failures consecutive_skips last_messages_transferred active_pid)) {
     my $value;
@@ -16,7 +16,7 @@ exec perl -MJSON::PP -e '
       close $file;
       chomp $value if defined $value;
     }
-    if ($field ne "last_status") {
+    if ($field ne "last_status" && $field ne "last_error") {
       $value = defined($value) && $value =~ /^\d+$/ ? 0 + $value : undef;
     }
     $status{$field} = $value;

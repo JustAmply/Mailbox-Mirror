@@ -57,10 +57,14 @@ assert_calls 0
 sync_job_state_record_mailbox_run_finished failure
 sync_job_notify
 assert_calls 0
-sync_job_state_record_mailbox_run_finished failure 23
+sync_job_state_record_mailbox_run_finished failure 23 '' 'Selected source folder not found on host1: Missing'
 sync_job_notify
 assert_calls 1
 assert_event alert failure
+tail -n 1 "$FAKE_CURL_LOG" | perl -MJSON::PP -e '
+  my $payload = decode_json(<STDIN>);
+  die "missing last_error in alert" unless ($payload->{last_error} // "") eq "Selected source folder not found on host1: Missing";
+'
 sync_job_notify
 sync_job_state_record_mailbox_run_finished skipped
 sync_job_notify
@@ -70,6 +74,10 @@ sync_job_state_record_mailbox_run_finished success
 sync_job_notify
 assert_calls 2
 assert_event recovery failure
+tail -n 1 "$FAKE_CURL_LOG" | perl -MJSON::PP -e '
+  my $payload = decode_json(<STDIN>);
+  die "recovery should clear last_error" if defined $payload->{last_error};
+'
 sync_job_notify
 assert_calls 2
 

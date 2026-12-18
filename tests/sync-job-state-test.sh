@@ -70,8 +70,14 @@ assert_equal "skipped" "$(<"${SYNC_JOB_STATE_DIR}/last_status")" "status after i
 sync_job_state_record_mailbox_run_finished failure
 assert_unhealthy "Last mailbox run failed"
 
+sync_job_state_record_mailbox_run_finished failure 1 '' $'Selected folder missing\n\tsecond line'
+assert_unhealthy "Last mailbox run failed: Selected folder missing second line"
+sync_job_state_record_mailbox_run_finished skipped
+assert_equal "Selected folder missing second line" "$(<"${SYNC_JOB_STATE_DIR}/last_error")" "skipped keeps last_error"
+
 sync_job_state_record_mailbox_run_finished success
 assert_equal "success" "$(<"${SYNC_JOB_STATE_DIR}/last_status")" "success status"
+[[ ! -e "${SYNC_JOB_STATE_DIR}/last_error" ]] || fail "success should clear last_error"
 assert_file_matches "${SYNC_JOB_STATE_DIR}/last_success_at" '^[0-9]+$'
 assert_equal "0" "$(<"${SYNC_JOB_STATE_DIR}/consecutive_failures")" "success resets failures"
 assert_equal "0" "$(<"${SYNC_JOB_STATE_DIR}/consecutive_skips")" "success resets skips"

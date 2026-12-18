@@ -130,6 +130,35 @@ start_run
 finish_run
 docker exec "$source_container" python3 /test/mailbox.py verify-routing
 
+run_options=(--env USER2=inboxcase --env FOLDER_FILTER=Inbox)
+start_run
+finish_run
+docker exec "$destination_container" python3 -c '
+import imaplib
+c = imaplib.IMAP4("localhost")
+c.login("inboxcase", "FAKE-integration-password")
+assert c.select("INBOX", readonly=True)[0] == "OK"
+ids = c.uid("search", None, "ALL")[1][0].split()
+assert len(ids) > 0, f"Expected INBOX messages, got {ids}"
+c.logout()
+'
+echo "ok - mixed-case Inbox filter syncs INBOX on real IMAP server"
+
+run_options=(--env FOLDER_FILTER=projects)
+start_run
+wrong_case_exit="$(timeout 120 docker wait "$run_container")"
+if [[ "$wrong_case_exit" == "0" ]]; then
+  echo "not ok - wrong-case non-INBOX FOLDER_FILTER should fail the mailbox run" >&2
+  exit 1
+fi
+wrong_case_logs="$(docker logs "$run_container" 2>&1)"
+grep -Fq "did you mean 'Projects'?" <<< "$wrong_case_logs" \
+  || { echo "$wrong_case_logs" >&2; echo "not ok - missing case suggestion in logs" >&2; exit 1; }
+grep -Fq "Available folders: INBOX, Projects, Projects/Archive" <<< "$wrong_case_logs" \
+  || { echo "$wrong_case_logs" >&2; echo "not ok - missing available folders in logs" >&2; exit 1; }
+docker rm "$run_container" >/dev/null
+echo "ok - wrong-case non-INBOX filter reports suggestion and available folders"
+
 run_options=(--env FOLDER_FILTER=MissingFolder)
 start_run
 missing_exit="$(timeout 120 docker wait "$run_container")"
@@ -137,5 +166,8 @@ if [[ "$missing_exit" == "0" ]]; then
   echo "not ok - unmatched FOLDER_FILTER should fail the mailbox run" >&2
   exit 1
 fi
+missing_logs="$(docker logs "$run_container" 2>&1)"
+grep -Fq "Available folders: INBOX, Projects, Projects/Archive" <<< "$missing_logs" \
+  || { echo "$missing_logs" >&2; echo "not ok - missing available folders for missing folder" >&2; exit 1; }
 docker rm "$run_container" >/dev/null
 echo "ok - unmatched folder filter fails real IMAP run"

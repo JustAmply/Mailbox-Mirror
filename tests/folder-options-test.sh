@@ -31,9 +31,18 @@ FOLDER_EXCLUDE=$'^Trash$\n^Junk/'
 FOLDER_MAP=$'Sent Items=Imported/Sent\nArchive=Old=Archive'
 mailbox_folder_options_validate
 mailbox_folder_options_append command_args
-expected=(imapsync --folder INBOX --folder 'Sent Items' --folder 'Project [2026]' --exclude '^Trash$' --exclude '^Junk/' --f1f2 'Sent Items=Imported/Sent' --f1f2 'Archive=Old=Archive')
+expected=(imapsync --include '(?i)^INBOX$' --folder 'Sent Items' --folder 'Project [2026]' --exclude '^Trash$' --exclude '^Junk/' --f1f2 'Sent Items=Imported/Sent' --f1f2 'Archive=Old=Archive')
 [[ "$(printf '%s\n' "${command_args[@]}")" == "$(printf '%s\n' "${expected[@]}")" ]] \
   || fail "folder names, regexes, and mappings must remain separate literal arguments"
+
+reset_options
+FOLDER_INCLUDE=$'Inbox\ninbox\nINBOX\nArchive'
+mailbox_folder_options_validate
+command_args=(imapsync)
+mailbox_folder_options_append command_args
+expected=(imapsync --include '(?i)^INBOX$' --folder Archive)
+[[ "$(printf '%s\n' "${command_args[@]}")" == "$(printf '%s\n' "${expected[@]}")" ]] \
+  || fail "INBOX variants must normalize to a single case-insensitive include"
 
 for FOLDER_MAP in 'INBOX' '=Destination' 'Source=' $'INBOX=First\nINBOX=Second' $'Source=Destination\r'; do
   assert_invalid "malformed folder map accepted"

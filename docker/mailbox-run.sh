@@ -35,7 +35,7 @@ _mailbox_run_build_command() {
   if [[ "${SSL2:-true}" == "true" ]]; then mailbox_run_command_ref+=(--ssl2); fi
   if [[ -n "${AUTHMECH1:-}" ]]; then mailbox_run_command_ref+=(--authmech1 "$AUTHMECH1"); fi
   if [[ -n "${AUTHMECH2:-}" ]]; then mailbox_run_command_ref+=(--authmech2 "$AUTHMECH2"); fi
-  if [[ -n "${FOLDER_FILTER:-}" ]]; then mailbox_run_command_ref+=(--folder "$FOLDER_FILTER"); fi
+  if [[ -n "${FOLDER_FILTER:-}" ]]; then mailbox_folder_options_append_source_folder "$1" "$FOLDER_FILTER"; fi
   if [[ -n "${MAXAGE_DAYS:-}" ]]; then mailbox_run_command_ref+=(--maxage "$MAXAGE_DAYS"); fi
   if sync_job_state_is_dry_run; then mailbox_run_command_ref+=(--dry); fi
   mailbox_folder_options_append "$1"
@@ -57,33 +57,123 @@ _mailbox_run_has_explicit_folder_selection() {
   return 1
 }
 
-_mailbox_run_check_selected_folders() {
+_mailbox_run_diagnose_selected_folders() {
   local output_file="$1"
-  local ignored_line folders_synced
 
   if ! _mailbox_run_has_explicit_folder_selection || [[ ! -f "$output_file" ]]; then
     return 0
   fi
 
-  ignored_line="$(grep -Em 1 '^Host1: warning! ignoring folder .* because it is not in host1 whole folders list\.' "$output_file" || true)"
-  if [[ -n "$ignored_line" ]]; then
-    _mailbox_run_log "Configured folder selection failed: ${ignored_line}" >&2
-    return 1
+  perl -e '
+    use strict;
+    use warnings;
+
+    my ($path) = @ARGV;
+    open my $fh, "<", $path or exit 0;
+
+    my @missing;
+    my %seen_missing;
+    my @available;
+    my %seen_available;
+    my $in_host1_folders = 0;
+    my $saw_inbox_include = 0;
+    my $folders_synced = "";
+
+    while (my $line = <$fh>) {
+      $line =~ s/\r?\n$//;
+
+      if ($saw_inbox_include) {
+        $saw_inbox_include = 0;
+        if ($line !~ /^\[/ && !$seen_missing{"INBOX"}++) {
+          push @missing, "INBOX";
+        }
+      }
+
+      if ($line =~ /^Host1: warning! ignoring folder (.+) because it is not in host1 whole folders list\.$/) {
+        my $folder = $1;
+        push @missing, $folder unless $seen_missing{$folder}++;
+      } elsif ($line =~ /^Including folders matching pattern \(\?i\)\^INBOX\$$/) {
+        $saw_inbox_include = 1;
+      } elsif ($line =~ /^Host1: folders list\b/) {
+        $in_host1_folders = 1;
+      } elsif ($in_host1_folders) {
+        if ($line =~ /^(?:Host2: folders list\b|Folders in host2 not in host1:|Checking SEARCH ALL\b)/) {
+          $in_host1_folders = 0;
+        } elsif ($line =~ /^\[(.+)\]\s*=\s*\[(.+)\]$/) {
+          my $raw = $1;
+          push @available, $raw unless $seen_available{$raw}++;
+        } elsif ($line =~ /^\[(.+)\]$/) {
+          my $folder = $1;
+          push @available, $folder unless $seen_available{$folder}++;
+        }
+      }
+
+      if ($line =~ /^Folders synced\s*:\s*([0-9]+\/[0-9]+)/) {
+        $folders_synced = $1;
+      }
+    }
+    close $fh;
+
+    if ($saw_inbox_include && !$seen_missing{"INBOX"}++) {
+      push @missing, "INBOX";
+    }
+
+    if (@missing) {
+      my %ci_lookup;
+      for my $folder (@available) {
+        $ci_lookup{lc($folder)} //= $folder;
+      }
+      my @formatted;
+      for my $wanted (@missing) {
+        my $match = $ci_lookup{lc($wanted)};
+        if (defined $match && $match ne $wanted) {
+          push @formatted, "\x27$wanted\x27 (did you mean \x27$match\x27?)";
+        } else {
+          push @formatted, "\x27$wanted\x27";
+        }
+      }
+      my $label = @missing == 1 ? "Selected source folder not found on host1" : "Selected source folders not found on host1";
+      my $message = "$label: " . join(", ", @formatted);
+      if (@available) {
+        my @sorted = sort { lc($a) cmp lc($b) || $a cmp $b } @available;
+        my $limit = 15;
+        my @shown = @sorted > $limit ? @sorted[0 .. $limit - 1] : @sorted;
+        $message .= ". Available folders: " . join(", ", @shown);
+        if (@sorted > $limit) {
+          $message .= sprintf(", ... (+%d more)", scalar(@sorted) - $limit);
+        }
+      }
+      print $message;
+      exit 1;
+    }
+
+    if ($folders_synced =~ /^0\/[0-9]+$/) {
+      print "Configured folder selection synced no folders (Folders synced: $folders_synced). Check FOLDER_FILTER, FOLDER_INCLUDE, and FOLDER_EXCLUDE.";
+      exit 1;
+    }
+
+    exit 0;
+  ' "$output_file"
+}
+
+_mailbox_run_extract_adapter_error() {
+  local adapter_exit="$1"
+  local output_file="$2"
+
+  if [[ "$adapter_exit" == "124" && -n "${RUN_TIMEOUT_SECONDS:-}" ]]; then
+    printf 'imapsync timed out after %ss' "$RUN_TIMEOUT_SECONDS"
+    return 0
   fi
 
-  folders_synced="$(sed -nE 's/^Folders synced[[:space:]]*:[[:space:]]*([0-9]+\/[0-9]+).*/\1/p' "$output_file" | tail -n 1)"
-  if [[ "$folders_synced" =~ ^0/[0-9]+$ ]]; then
-    _mailbox_run_log "Configured folder selection synced no folders (Folders synced: ${folders_synced})." >&2
-    return 1
+  if [[ -f "$output_file" ]]; then
+    sed -nE 's/^Exiting with return value ([0-9]+) \(([A-Z0-9_]+)\).*/imapsync exited with code \1 (\2)/p' "$output_file" | tail -n 1
   fi
-
-  return 0
 }
 
 mailbox_run_execute() (
   local lock_file="${LOCK_FILE:-/tmp/imapsync.lock}"
   local run_result="failure"
-  local credential_dir="" adapter_pid="" lock_wait_pid="" adapter_exit=1
+  local credential_dir="" adapter_pid="" lock_wait_pid="" adapter_exit=1 run_error=""
   local state_lock="${sync_job_state_dir}/run.lock"
   mkdir -p "$sync_job_state_dir" || return
   exec 10>"$state_lock" || return
@@ -98,7 +188,7 @@ mailbox_run_execute() (
     if [[ -n "$credential_dir" && -f "${credential_dir}/output" ]]; then
       messages="$(sed -nE 's/^Messages transferred[[:space:]]*:[[:space:]]*([0-9]+).*/\1/p' "${credential_dir}/output" | tail -n 1)"
     fi
-    sync_job_state_record_mailbox_run_finished "$run_result" "$adapter_exit" "$messages"
+    sync_job_state_record_mailbox_run_finished "$run_result" "$adapter_exit" "$messages" "$run_error"
     [[ -z "$credential_dir" ]] || rm -rf -- "$credential_dir"
   }
   _mailbox_run_stop() {
@@ -165,7 +255,8 @@ mailbox_run_execute() (
   MAILBOX_RUN_OUTPUT="${credential_dir}/output" setsid "${execution[@]}" 9>&- 10>&- &
   adapter_pid=$!
   if wait "$adapter_pid"; then
-    if ! _mailbox_run_check_selected_folders "${credential_dir}/output"; then
+    if ! run_error="$(_mailbox_run_diagnose_selected_folders "${credential_dir}/output")"; then
+      _mailbox_run_log "$run_error" >&2
       adapter_exit=1
       run_result="failure"
       return 1
@@ -177,6 +268,7 @@ mailbox_run_execute() (
     return 0
   else
     adapter_exit=$?
+    run_error="$(_mailbox_run_extract_adapter_error "$adapter_exit" "${credential_dir}/output")"
     return "$adapter_exit"
   fi
 )
