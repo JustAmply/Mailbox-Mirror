@@ -78,7 +78,7 @@ test_successful_mailbox_run() {
   [[ "$(<"${SYNC_JOB_STATE_DIR}/last_success_at")" =~ ^[0-9]+$ ]] \
     || fail "successful run should record its completion time"
   local expected_args
-  expected_args=$'--host1\nimap.source.test\n--user1\nsource@example.test\n--passfile1\nsource-password\n--host2\nimap.destination.test\n--user2\ndestination@example.test\n--passfile2\ndestination-password\n--automap\n--syncinternaldates\n--nofoldersizes\n--noreleasecheck\n--ssl1\n--ssl2'
+  expected_args=$'--host1\nimap.source.test\n--user1\nsource@example.test\n--passfile1\nsource-password\n--host2\nimap.destination.test\n--user2\ndestination@example.test\n--passfile2\ndestination-password\n--automap\n--syncinternaldates\n--nofoldersizes\n--noreleasecheck\n--ssl1\n--ssl2\n--useheader\nMessage-Id'
   assert_equal "$expected_args" "$(<"$FAKE_IMAPSYNC_ARGS")" "minimal adapter arguments"
   grep -Fq "imapsync finished successfully." "${fixture_dir}/run.log" \
     || fail "successful run should be logged"
@@ -100,7 +100,7 @@ test_optional_configuration_reaches_adapter() {
   mailbox_run_execute > "${fixture_dir}/run.log"
 
   local expected_args
-  expected_args=$'--host1\nimap.source.test\n--user1\nsource@example.test\n--passfile1\nsource-password\n--host2\nimap.destination.test\n--user2\ndestination@example.test\n--passfile2\ndestination-password\n--automap\n--syncinternaldates\n--nofoldersizes\n--noreleasecheck\n--port1\n1143\n--port2\n2993\n--ssl2\n--authmech1\nLOGIN\n--authmech2\nXOAUTH2\n--include\n(?i)^INBOX$\n--maxage\n30\n--dry\n--delete2\n--expunge2\n--releasecheck'
+  expected_args=$'--host1\nimap.source.test\n--user1\nsource@example.test\n--passfile1\nsource-password\n--host2\nimap.destination.test\n--user2\ndestination@example.test\n--passfile2\ndestination-password\n--automap\n--syncinternaldates\n--nofoldersizes\n--noreleasecheck\n--port1\n1143\n--port2\n2993\n--ssl2\n--authmech1\nLOGIN\n--authmech2\nXOAUTH2\n--include\n(?i)^INBOX$\n--maxage\n30\n--dry\n--useheader\nMessage-Id\n--delete2\n--expunge2\n--releasecheck'
   assert_equal "$expected_args" "$(<"$FAKE_IMAPSYNC_ARGS")" "optional adapter arguments"
   [[ "$(<"${SYNC_JOB_STATE_DIR}/last_status")" == dry_run ]] || fail "dry run status missing"
   [[ ! -f "${SYNC_JOB_STATE_DIR}/last_success_at" ]] || fail "dry run recorded real success"
@@ -341,62 +341,28 @@ test_zero_synced_folders_without_filter_succeeds() {
   assert_equal "success" "$(<"${SYNC_JOB_STATE_DIR}/last_status")" "unfiltered zero folders status"
 }
 
-test_provider_message_id_matching_and_override() {
+test_message_id_matching_override() {
   reset_run
-  HOST1=imap.mail.yahoo.com
-  HOST2=imap.gmail.com
-  export HOST1 HOST2
-  mailbox_run_execute > "${fixture_dir}/run.log"
-  grep -Fxq -- '--useheader' "$FAKE_IMAPSYNC_ARGS" || fail "Yahoo/Gmail should enable --useheader"
-  grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "Yahoo/Gmail should match on Message-Id"
-
-  reset_run
-  HOST1=imap.mail.yahoo.co.jp
-  HOST2=imap.example.test
-  export HOST1 HOST2
-  mailbox_run_execute > "${fixture_dir}/run.log"
-  grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "Yahoo host1 should enable Message-Id matching"
-
-  reset_run
-  HOST1=imap.source.test
-  HOST2=imap.gmail.com
-  export HOST1 HOST2
-  mailbox_run_execute > "${fixture_dir}/run.log"
-  grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "Gmail host2 should enable Message-Id matching"
-
-  reset_run
-  HOST1=imap.mail.yahoo.com
-  HOST2=imap.gmail.com
   IMAPSYNC_EXTRA_ARGS='--useheader Received'
-  export HOST1 HOST2 IMAPSYNC_EXTRA_ARGS
+  export IMAPSYNC_EXTRA_ARGS
   mailbox_run_execute > "${fixture_dir}/run.log"
-  ! grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "explicit --useheader override should suppress automatic Message-Id"
+  ! grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "explicit --useheader override should suppress default Message-Id"
 
   reset_run
-  HOST1=imap.mail.yahoo.com
-  HOST2=imap.gmail.com
   IMAPSYNC_EXTRA_ARGS='--nouseheader'
-  export HOST1 HOST2 IMAPSYNC_EXTRA_ARGS
+  export IMAPSYNC_EXTRA_ARGS
   mailbox_run_execute > "${fixture_dir}/run.log"
-  reset_run
-  HOST1=imap.mail.yahoo.com
-  HOST2=imap.gmail.com
-  IMAPSYNC_EXTRA_ARGS='--nouseheader'
-  export HOST1 HOST2 IMAPSYNC_EXTRA_ARGS
-  mailbox_run_execute > "${fixture_dir}/run.log"
-  ! grep -Fxq -- '--useheader' "$FAKE_IMAPSYNC_ARGS" || fail "explicit --nouseheader should suppress automatic --useheader"
+  ! grep -Fxq -- '--useheader' "$FAKE_IMAPSYNC_ARGS" || fail "explicit --nouseheader should suppress default --useheader"
 
   reset_run
-  HOST1=imap.mail.yahoo.com
-  HOST2=imap.gmail.com
   SYNC_FLAGS=false
-  export HOST1 HOST2 SYNC_FLAGS
+  export SYNC_FLAGS
   mailbox_run_execute > "${fixture_dir}/run.log"
   grep -Fxq -- '--noresyncflags' "$FAKE_IMAPSYNC_ARGS" || fail "SYNC_FLAGS=false should pass --noresyncflags"
-  grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "Yahoo/Gmail with SYNC_FLAGS=false should still pass Message-Id"
+  grep -Fxq -- 'Message-Id' "$FAKE_IMAPSYNC_ARGS" || fail "SYNC_FLAGS=false should keep default Message-Id"
 }
 
-test_gmail_archive_deduplication_search1() {
+test_inbox_deduplication_search1() {
   mkdir -p "${fixture_dir}/perl5/Mail"
   cat > "${fixture_dir}/perl5/Mail/IMAPClient.pm" <<'EOF'
 package Mail::IMAPClient;
@@ -413,131 +379,101 @@ sub new {
 }
 sub list {
     my ($self) = @_;
-    if ($self->{server} =~ /yahoo/) {
+    if ($self->{server} eq 'imap.source.test') {
         return ('* LIST (\HasNoChildren) "/" "Inbox"' . "\r\n");
     }
     return (
         '* LIST (\HasNoChildren) "/" "INBOX"' . "\r\n",
-        '* LIST (\All \HasNoChildren) "/" "[Gmail]/Alle Nachrichten"' . "\r\n",
-        '* LIST (\HasNoChildren \Trash) "/" "[Gmail]/Papierkorb"' . "\r\n",
-        '* LIST (\HasNoChildren \Junk) "/" "[Gmail]/Spam"' . "\r\n",
+        '* LIST (\Archive \HasNoChildren) "/" "Archive"' . "\r\n",
+        '* LIST (\HasNoChildren \Trash) "/" "Trash"' . "\r\n",
+        '* LIST (\HasNoChildren \Junk) "/" "Spam"' . "\r\n",
     );
 }
-sub examine {
-    my ($self, $folder) = @_;
-    $self->{folder} = $folder;
-    return 1;
-}
+sub examine { my ($self, $folder) = @_; $self->{folder} = $folder; return 1; }
 sub sentsince {
     my ($self) = @_;
     return (101, 104) if ($ENV{FAKE_IMAP_CASE} // '') eq 'all_archived';
-    return (101, 102, 103, 104, 105, 106);
+    return (101, 102, 104, 105, 106);
 }
 sub messages { return shift->sentsince(@_); }
 sub search {
     my ($self, $query) = @_;
     $@ = '';
-    my %map;
-    if ($self->{folder} eq '[Gmail]/Alle Nachrichten') {
-        %map = (201 => '<archived@ex>', 203 => '<in-inbox@ex>');
-    } elsif ($self->{folder} eq '[Gmail]/Papierkorb') {
-        %map = (301 => '<trashed@ex>');
-    } elsif ($self->{folder} eq 'INBOX') {
-        %map = (401 => '<in-inbox@ex>');
-    }
-    my @hits;
-    for my $uid (sort { $a <=> $b } keys %map) {
-        my $mid = $map{$uid};
-        push @hits, $uid if index(lc($query), lc($mid)) >= 0;
-    }
-    return @hits;
+    my %map = $self->{folder} eq 'Archive' ? (201 => '<archived@ex>')
+            : $self->{folder} eq 'Trash'   ? (301 => '<trashed@ex>')
+            : ();
+    return grep { index(lc($query), lc($map{$_})) >= 0 } sort { $a <=> $b } keys %map;
 }
 sub parse_headers {
     my ($self, $uids) = @_;
     my %data = (
         101 => { 'Message-Id' => ['<ARCHIVED@ex>'] },
         102 => { 'Message-Id' => ['<new1@ex>'] },
-        103 => { 'Message-Id' => ['<in-inbox@ex>'] },
         104 => { 'Message-Id' => ['<trashed@ex>'] },
         105 => { 'Message-Id' => ['<new2@ex>'] },
         106 => {},
         201 => { 'Message-Id' => ['<archived@ex>'] },
-        203 => { 'Message-Id' => ['<in-inbox@ex>'] },
         301 => { 'Message-Id' => ['<trashed@ex>'] },
-        401 => { 'Message-Id' => ['<in-inbox@ex>'] },
     );
-    my %out;
-    for my $uid (@{$uids}) {
-        $out{$uid} = $data{$uid} || {};
-    }
-    return \%out;
+    return { map { $_ => ($data{$_} || {}) } @{$uids} };
 }
 sub logout { return 1; }
 1;
 EOF
 
-  perl -I"${fixture_dir}/perl5" -c "${repo_root}/docker/gmail-search1.pl" >/dev/null 2>&1 \
-    || fail "gmail-search1.pl syntax check failed"
+  perl -I"${fixture_dir}/perl5" -c "${repo_root}/docker/inbox-dedup.pl" >/dev/null 2>&1 \
+    || fail "inbox-dedup.pl syntax check failed"
 
   reset_run
-  HOST1=imap.mail.yahoo.com
-  HOST2=imap.gmail.com
   FOLDER_FILTER=INBOX
   MAXAGE_DAYS=7
   SYNC_FLAGS=false
   PERL5LIB="${fixture_dir}/perl5"
-  export HOST1 HOST2 FOLDER_FILTER MAXAGE_DAYS SYNC_FLAGS PERL5LIB
+  export FOLDER_FILTER MAXAGE_DAYS SYNC_FLAGS PERL5LIB
   mailbox_run_execute > "${fixture_dir}/run.log"
   grep -Fxq -- 'UID 102,105:106' "$FAKE_IMAPSYNC_ARGS" \
-    || fail "SYNC_FLAGS=false should filter archived/trashed/in-inbox UIDs via --search1"
+    || fail "SYNC_FLAGS=false should filter special-use archived/trashed UIDs via --search1"
 
   reset_run
-  HOST1=imap.mail.yahoo.com
-  HOST2=imap.gmail.com
   FOLDER_FILTER=INBOX
-  MAXAGE_DAYS=7
   SYNC_FLAGS=true
   PERL5LIB="${fixture_dir}/perl5"
-  export HOST1 HOST2 FOLDER_FILTER MAXAGE_DAYS SYNC_FLAGS PERL5LIB
+  export FOLDER_FILTER SYNC_FLAGS PERL5LIB
   mailbox_run_execute > "${fixture_dir}/run.log"
-  grep -Fxq -- 'UID 102:103,105:106' "$FAKE_IMAPSYNC_ARGS" \
-    || fail "SYNC_FLAGS=true should keep INBOX UIDs for flag resync while skipping archived/trashed"
+  ! grep -Fxq -- '--search1' "$FAKE_IMAPSYNC_ARGS" \
+    || fail "SYNC_FLAGS=true should not run destination archive deduplication"
 
   reset_run
-  HOST1=imap.mail.yahoo.com
-  HOST2=imap.gmail.com
   FOLDER_FILTER=INBOX
   SYNC_FLAGS=false
   FAKE_IMAP_CASE=all_archived
   PERL5LIB="${fixture_dir}/perl5"
-  export HOST1 HOST2 FOLDER_FILTER SYNC_FLAGS FAKE_IMAP_CASE PERL5LIB
+  export FOLDER_FILTER SYNC_FLAGS FAKE_IMAP_CASE PERL5LIB
   mailbox_run_execute > "${fixture_dir}/run.log"
   grep -Fxq -- 'BEFORE 01-Jan-1970' "$FAKE_IMAPSYNC_ARGS" \
     || fail "all-archived mailbox should pass BEFORE 01-Jan-1970"
 
   reset_run
-  HOST1=imap.mail.yahoo.com
-  HOST2=imap.gmail.com
   FOLDER_FILTER=INBOX
+  SYNC_FLAGS=false
   SYNC_MODE=mirror
   ALLOW_DELETIONS=true
   PERL5LIB="${fixture_dir}/perl5"
-  export HOST1 HOST2 FOLDER_FILTER SYNC_MODE ALLOW_DELETIONS PERL5LIB
+  export FOLDER_FILTER SYNC_FLAGS SYNC_MODE ALLOW_DELETIONS PERL5LIB
   mailbox_run_execute > "${fixture_dir}/run.log"
   ! grep -Fxq -- '--search1' "$FAKE_IMAPSYNC_ARGS" \
     || fail "mirror mode must not skip archived host1 messages"
 
   reset_run
-  HOST1=imap.mail.yahoo.com
-  HOST2=imap.gmail.com
   FOLDER_FILTER=INBOX
+  SYNC_FLAGS=false
   FAKE_IMAP_CONNECT_FAIL=1
   PERL5LIB="${fixture_dir}/perl5"
-  export HOST1 HOST2 FOLDER_FILTER FAKE_IMAP_CONNECT_FAIL PERL5LIB
+  export FOLDER_FILTER SYNC_FLAGS FAKE_IMAP_CONNECT_FAIL PERL5LIB
   mailbox_run_execute > "${fixture_dir}/run.log" 2>&1
   ! grep -Fxq -- '--search1' "$FAKE_IMAPSYNC_ARGS" \
     || fail "failed pre-check should fall back without --search1"
-  grep -Fq "Gmail archive deduplication pre-check failed" "${fixture_dir}/run.log" \
+  grep -Fq "Destination special-use deduplication pre-check failed" "${fixture_dir}/run.log" \
     || fail "failed pre-check should log warning"
 }
 
@@ -557,7 +493,7 @@ test_dry_run_with_missing_folder_fails_run
 test_adapter_symbolic_error_and_recovery_clears_last_error
 test_matching_folder_filter_succeeds
 test_zero_synced_folders_without_filter_succeeds
-test_provider_message_id_matching_and_override
-test_gmail_archive_deduplication_search1
+test_message_id_matching_override
+test_inbox_deduplication_search1
 
 echo "ok - mailbox run contract"

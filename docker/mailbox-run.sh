@@ -14,16 +14,20 @@ _mailbox_run_log() {
   fi
 }
 
-_mailbox_run_is_gmail_host() {
-  local host="${1,,}"
-  host="${host%.}"
-  [[ "$host" =~ (^|\.)(gmail\.com|googlemail\.com)$ ]]
-}
+_mailbox_run_uses_message_id_header_matching() {
+  local arg
+  local -a extra_args=()
 
-_mailbox_run_is_message_id_host() {
-  local host="${1,,}"
-  host="${host%.}"
-  [[ "$host" =~ (^|\.)(yahoo\.[a-z0-9.-]+|yahoodns\.net)$ ]] || _mailbox_run_is_gmail_host "$host"
+  if [[ -n "${IMAPSYNC_EXTRA_ARGS:-}" ]]; then
+    read -r -a extra_args <<< "${IMAPSYNC_EXTRA_ARGS}"
+    for arg in "${extra_args[@]}"; do
+      case "$arg" in
+        --useheader|--useheader=*|--nouseheader) return 1 ;;
+      esac
+    done
+  fi
+
+  return 0
 }
 
 _mailbox_run_selects_only_inbox() {
@@ -45,13 +49,12 @@ _mailbox_run_selects_only_inbox() {
   (( include_count > 0 ))
 }
 
-_mailbox_run_compute_gmail_search1() {
+_mailbox_run_compute_inbox_dedup_search1() {
   local arg
   local -a extra_args=()
 
-  [[ "${SYNC_MODE:-additive}" == "additive" ]] || return 0
+  [[ "${SYNC_MODE:-additive}" == "additive" && "${SYNC_FLAGS:-true}" == "false" ]] || return 0
   _mailbox_run_selects_only_inbox || return 0
-  _mailbox_run_is_gmail_host "${HOST2:-}" || return 0
 
   if [[ -n "${IMAPSYNC_EXTRA_ARGS:-}" ]]; then
     read -r -a extra_args <<< "${IMAPSYNC_EXTRA_ARGS}"
@@ -62,27 +65,7 @@ _mailbox_run_compute_gmail_search1() {
     done
   fi
 
-  perl "${_mailbox_run_lib_dir}/gmail-search1.pl" "$mailbox_password_file1" "$mailbox_password_file2"
-}
-
-_mailbox_run_uses_message_id_header_matching() {
-  local arg
-  local -a extra_args=()
-
-  if ! _mailbox_run_is_message_id_host "${HOST1:-}" && ! _mailbox_run_is_message_id_host "${HOST2:-}"; then
-    return 1
-  fi
-
-  if [[ -n "${IMAPSYNC_EXTRA_ARGS:-}" ]]; then
-    read -r -a extra_args <<< "${IMAPSYNC_EXTRA_ARGS}"
-    for arg in "${extra_args[@]}"; do
-      case "$arg" in
-        --useheader|--useheader=*|--nouseheader) return 1 ;;
-      esac
-    done
-  fi
-
-  return 0
+  perl "${_mailbox_run_lib_dir}/inbox-dedup.pl" "$mailbox_password_file1" "$mailbox_password_file2"
 }
 
 _mailbox_run_build_command() {
@@ -114,13 +97,13 @@ _mailbox_run_build_command() {
   if _mailbox_run_uses_message_id_header_matching; then
     mailbox_run_command_ref+=(--useheader Message-Id)
   fi
-  local gmail_search1=""
-  if gmail_search1="$(_mailbox_run_compute_gmail_search1)"; then
-    if [[ -n "$gmail_search1" ]]; then
-      mailbox_run_command_ref+=(--search1 "$gmail_search1")
+  local dedup_search1=""
+  if dedup_search1="$(_mailbox_run_compute_inbox_dedup_search1)"; then
+    if [[ -n "$dedup_search1" ]]; then
+      mailbox_run_command_ref+=(--search1 "$dedup_search1")
     fi
   else
-    _mailbox_run_log "Gmail archive deduplication pre-check failed; continuing with standard sync." >&2
+    _mailbox_run_log "Destination special-use deduplication pre-check failed; continuing with standard sync." >&2
   fi
   if [[ -n "${IMAPSYNC_EXTRA_ARGS:-}" ]]; then
     local extra_args

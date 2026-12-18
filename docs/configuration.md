@@ -121,10 +121,10 @@ DESTINATION_PREFIX=Source/
   case-insensitively per RFC 3501/9051 (working with both `INBOX` and providers
   like Yahoo that list `Inbox`); all other folder names are matched literally
   and case-sensitively.
-- When `HOST1` or `HOST2` is a Yahoo or Gmail server, Mailbox Mirror
-  automatically passes `--useheader Message-Id` (unless `--useheader` or
-  `--nouseheader` is already set in `IMAPSYNC_EXTRA_ARGS`), because Yahoo's
-  `HEADER.FIELDS` responses omit `Received` headers that Gmail returns.
+- Mailbox Mirror matches messages by `Message-Id` (`--useheader Message-Id`) by
+  default unless `--useheader` or `--nouseheader` is set in
+  `IMAPSYNC_EXTRA_ARGS`, avoiding false re-copies when servers differ in how
+  they return `Received` headers.
 - When `FOLDER_FILTER` or `FOLDER_INCLUDE` is set, the run fails (marking the
   container unhealthy) if any requested folder is missing on the source server
   or zero folders are synced, recording an actionable `last_error` (including
@@ -136,14 +136,13 @@ DESTINATION_PREFIX=Source/
   prefix disables automatic special-folder mapping.
 
 Additive mode (`SYNC_FLAGS=true`) also resyncs flags on matching messages. For
-inbox-aggregation workflows (such as reading and archiving Yahoo mail in Gmail
-without logging into Yahoo), set `SYNC_FLAGS=false` (`--noresyncflags`) so
-read/starred changes in the destination are preserved across syncs. When
-mirroring only `INBOX` to a Gmail destination in additive mode without custom
-`--search`/`--search1` flags, Mailbox Mirror automatically checks Gmail's
-`\All`, `\Trash`, and `\Junk` folders (`[Gmail]/All Mail`, Trash, Spam) by
-`Message-ID` so messages you already archived or trashed in Gmail are not
-re-delivered to `INBOX` without requiring a local cache volume. A source move copies mail
+inbox-aggregation workflows (reading and archiving mail in the destination
+without logging into the source), set `SYNC_FLAGS=false` (`--noresyncflags`) so
+destination flag changes are preserved. When mirroring only `INBOX` in additive
+mode with `SYNC_FLAGS=false` and no custom `--search`/`--search1` flags,
+Mailbox Mirror also checks any RFC 6154 `\All`, `\Archive`, `\Trash`, and
+`\Junk` folders on the destination by `Message-ID` so archived or trashed
+messages are not re-delivered to `INBOX` without requiring a cache volume. A source move copies mail
 to the new folder and leaves the old destination copy. Built-in modes leave
 source mail intact.
 

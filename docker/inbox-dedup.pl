@@ -1,0 +1,116 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use Mail::IMAPClient;
+
+sub secret {
+    open my $fh, '<', $_[0] or die "open $_[0]: $!\n";
+    my $s = <$fh>;
+    close $fh;
+    die "empty secret $_[0]\n" unless defined $s;
+    $s =~ s/\r?\n$//;
+    return $s;
+}
+
+sub imap {
+    my ($h, $p, $ssl, $u, $pw) = @_;
+    my $tls = (!defined $ssl || $ssl eq '' || $ssl eq 'true') ? 1 : 0;
+    my $c = Mail::IMAPClient->new(
+        Server   => $h,
+        Port     => ($p && $p ne '' ? int($p) : ($tls ? 993 : 143)),
+        Ssl      => $tls,
+        User     => $u,
+        Password => $pw,
+        Uid      => 1,
+        Timeout  => 30,
+    ) or die "IMAP connect $h failed: $@\n";
+    return $c;
+}
+
+sub list_folders {
+    my ($c) = @_;
+    my @out;
+    for my $l ($c->list(undef, '*')) {
+        $l =~ s/\r?\n$//;
+        next unless $l =~ /^\*\s+LIST\s+\(([^)]*)\)\s+(?:"(?:\\.|[^"\\])*"|NIL|\S+)\s+(.+)$/i;
+        my ($attr, $name) = ($1, $2);
+        if ($name =~ /^"(.*)"$/) { ($name = $1) =~ s/\\(["\\])/$1/g; }
+        push @out, [$attr, $name];
+    }
+    return @out;
+}
+
+sub mid_of {
+    my ($h) = @_;
+    for my $k (keys %{$h || {}}) {
+        next unless lc($k) eq 'message-id';
+        my $v = $h->{$k}[0] // '';
+        $v =~ s/^\s+|\s+$//g;
+        return lc($v);
+    }
+    return '';
+}
+
+sub compact_uids {
+    my @r;
+    my ($s, $p);
+    for my $u (sort { $a <=> $b } @_) {
+        if (!defined $s) { $s = $p = $u; }
+        elsif ($u == $p + 1) { $p = $u; }
+        else { push @r, ($s == $p ? $s : "$s:$p"); $s = $p = $u; }
+    }
+    push @r, ($s == $p ? $s : "$s:$p") if defined $s;
+    return join(',', @r);
+}
+
+die "Usage: $0 <passfile1> <passfile2>\n" unless @ARGV == 2;
+
+my $c2 = imap($ENV{HOST2}, $ENV{PORT2}, $ENV{SSL2}, $ENV{USER2}, secret($ARGV[1]));
+my @check = map { $_->[1] } grep { $_->[0] =~ /(?:^|\s)\\(?:All|Archive|Trash|Junk)(?:\s|$)/i } list_folders($c2);
+if (!@check) { eval { $c2->logout }; exit 0; }
+
+my $c1 = imap($ENV{HOST1}, $ENV{PORT1}, $ENV{SSL1}, $ENV{USER1}, secret($ARGV[0]));
+my ($inbox1) = map { $_->[1] } grep { lc($_->[1]) eq 'inbox' } list_folders($c1);
+$c1->examine($inbox1 // 'INBOX') or die "examine host1 failed: $@\n";
+
+my @uids = grep { defined && /^\d+$/ } (
+    ($ENV{MAXAGE_DAYS} // '') ne ''
+        ? $c1->sentsince(time() - 86400 * int($ENV{MAXAGE_DAYS}))
+        : $c1->messages()
+);
+die "host1 search failed: $@\n" if $@;
+if (!@uids) { eval { $c1->logout; $c2->logout }; print 'BEFORE 01-Jan-1970'; exit 0; }
+
+my $h1 = $c1->parse_headers(\@uids, 'Message-Id') || {};
+eval { $c1->logout };
+my %uid_mid = map { $_ => mid_of($h1->{$_}) } @uids;
+my %need = map { $_ => 1 } grep { $_ ne '' && !/[\x00-\x1f\x7f]/ } values %uid_mid;
+if (!%need) { eval { $c2->logout }; exit 0; }
+
+my %seen;
+for my $box (@check) {
+    next unless $c2->examine($box);
+    my @mids = grep { !$seen{$_} } sort keys %need;
+    while (my @chunk = splice(@mids, 0, 10)) {
+        my @terms = map { (my $e = $_) =~ s/([\\"])/\\$1/g; qq{HEADER Message-ID "$e"} } @chunk;
+        my $q = pop @terms;
+        $q = 'OR (' . pop(@terms) . ") ($q)" while @terms;
+        my @hits = $c2->search($q);
+        if ($@) {
+            @hits = ();
+            for my $m (@chunk) {
+                (my $e = $m) =~ s/([\\"])/\\$1/g;
+                my @one = $c2->search(qq{HEADER Message-ID "$e"});
+                push @hits, @one unless $@;
+            }
+        }
+        next unless @hits;
+        my $h2 = $c2->parse_headers(\@hits, 'Message-Id') || {};
+        for my $u (@hits) { my $m = mid_of($h2->{$u}); $seen{$m} = 1 if $need{$m}; }
+    }
+}
+eval { $c2->logout };
+
+my @keep = grep { $uid_mid{$_} eq '' || !$seen{$uid_mid{$_}} } @uids;
+exit 0 if @keep == @uids;
+print @keep ? 'UID ' . compact_uids(@keep) : 'BEFORE 01-Jan-1970';
