@@ -142,7 +142,11 @@ destination flag changes are preserved. When mirroring only `INBOX` in additive
 mode with `SYNC_FLAGS=false` and no custom `--search`/`--search1` flags,
 Mailbox Mirror also checks any RFC 6154 `\All`, `\Archive`, `\Trash`, and
 `\Junk` folders on the destination by `Message-ID` so archived or trashed
-messages are not re-delivered to `INBOX` without requiring a cache volume. A source move copies mail
+messages are not re-delivered to `INBOX` without requiring a cache volume.
+If the check fails or returns incomplete header data, the run stops before
+copying mail. The next scheduled run checks again. This protection requires
+a Message-ID and a destination that advertises the relevant special-use folder.
+A source move copies mail
 to the new folder and leaves the old destination copy. Built-in modes leave
 source mail intact.
 

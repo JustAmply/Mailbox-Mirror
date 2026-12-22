@@ -379,6 +379,7 @@ sub new {
 }
 sub list {
     my ($self) = @_;
+    return undef if ($ENV{FAKE_IMAP_CASE} // '') eq 'list_error' && $self->{server} ne 'imap.source.test';
     if ($self->{server} eq 'imap.source.test') {
         return ('* LIST (\HasNoChildren) "/" "Inbox"' . "\r\n");
     }
@@ -389,7 +390,12 @@ sub list {
         '* LIST (\HasNoChildren \Junk) "/" "Spam"' . "\r\n",
     );
 }
-sub examine { my ($self, $folder) = @_; $self->{folder} = $folder; return 1; }
+sub examine {
+    my ($self, $folder) = @_;
+    return undef if $folder eq 'Archive' && ($ENV{FAKE_IMAP_CASE} // '') eq 'disconnect';
+    $self->{folder} = $folder;
+    return 1;
+}
 sub sentsince {
     my ($self) = @_;
     return (101, 104) if ($ENV{FAKE_IMAP_CASE} // '') eq 'all_archived';
@@ -398,6 +404,7 @@ sub sentsince {
 sub messages { return shift->sentsince(@_); }
 sub search {
     my ($self, $query) = @_;
+    return undef if ($ENV{FAKE_IMAP_CASE} // '') eq 'search_error';
     $@ = '';
     my %map = $self->{folder} eq 'Archive' ? (201 => '<archived@ex>')
             : $self->{folder} eq 'Trash'   ? (301 => '<trashed@ex>')
@@ -406,6 +413,8 @@ sub search {
 }
 sub parse_headers {
     my ($self, $uids) = @_;
+    return undef if ($ENV{FAKE_IMAP_CASE} // '') eq 'source_fetch' && $self->{server} eq 'imap.source.test';
+    return {} if ($ENV{FAKE_IMAP_CASE} // '') eq 'partial_fetch' && $self->{folder} eq 'Archive';
     my %data = (
         101 => { 'Message-Id' => ['<ARCHIVED@ex>'] },
         102 => { 'Message-Id' => ['<new1@ex>'] },
@@ -479,6 +488,15 @@ EOF
   assert_equal "failure" "$(<"${SYNC_JOB_STATE_DIR}/last_status")" "failed dedup pre-check status"
   grep -Fq "aborting sync to avoid re-delivering archived mail" "${SYNC_JOB_STATE_DIR}/last_error" \
     || fail "failed dedup pre-check should record last_error"
+  local failure
+  for failure in disconnect list_error search_error source_fetch partial_fetch; do
+    reset_run
+    export FOLDER_FILTER=INBOX SYNC_FLAGS=false MAXAGE_DAYS=7
+    export PERL5LIB="${fixture_dir}/perl5" FAKE_IMAP_CASE="$failure"
+    if mailbox_run_execute > "${fixture_dir}/run.log" 2>&1 || [[ -e "$FAKE_IMAPSYNC_ARGS" ]]; then
+      fail "incomplete archive check ($failure) must not start imapsync"
+    fi
+  done
   unset INBOX_DEDUP_RETRY_DELAY
 }
 

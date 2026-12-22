@@ -39,13 +39,24 @@ sub list_folders {
     my ($c) = @_;
     my @out;
     for my $l ($c->list(undef, '*')) {
+        die "IMAP LIST failed\n" unless defined $l;
         $l =~ s/\r?\n$//;
         next unless $l =~ /^\*\s+LIST\s+\(([^)]*)\)\s+(?:"(?:\\.|[^"\\])*"|NIL|\S+)\s+(.+)$/i;
         my ($attr, $name) = ($1, $2);
         if ($name =~ /^"(.*)"$/) { ($name = $1) =~ s/\\(["\\])/$1/g; }
         push @out, [$attr, $name];
     }
+    die "No folders in IMAP LIST response\n" unless @out;
     return @out;
+}
+
+sub fetch_headers {
+    my ($client, $uids) = @_;
+    my $headers = $client->parse_headers($uids, 'Message-Id');
+    # A missing Message-ID yields an empty hash. A missing UID means FETCH was incomplete.
+    die "Incomplete IMAP header fetch\n"
+        unless $headers && !grep { !defined $headers->{$_} } @$uids;
+    return $headers;
 }
 
 sub mid_of {
@@ -73,47 +84,51 @@ sub compact_uids {
 
 die "Usage: $0 <passfile1> <passfile2>\n" unless @ARGV == 2;
 
-my $c2 = imap($ENV{HOST2}, $ENV{PORT2}, $ENV{SSL2}, $ENV{USER2}, secret($ARGV[1]));
-my @check = map { $_->[1] } grep { $_->[0] =~ /(?:^|\s)\\(?:All|Archive|Trash|Junk)(?:\s|$)/i } list_folders($c2);
-if (!@check) { eval { $c2->logout }; exit 0; }
-
 my $c1 = imap($ENV{HOST1}, $ENV{PORT1}, $ENV{SSL1}, $ENV{USER1}, secret($ARGV[0]));
 my ($inbox1) = map { $_->[1] } grep { lc($_->[1]) eq 'inbox' } list_folders($c1);
 $c1->examine($inbox1 // 'INBOX') or die "examine host1 failed: $@\n";
 
-my @uids = grep { defined && /^\d+$/ } (
+local $@;
+my @uids = (
     ($ENV{MAXAGE_DAYS} // '') ne ''
         ? $c1->sentsince(time() - 86400 * int($ENV{MAXAGE_DAYS}))
         : $c1->messages()
 );
-die "host1 search failed: $@\n" if $@;
-if (!@uids) { eval { $c1->logout; $c2->logout }; print 'BEFORE 01-Jan-1970'; exit 0; }
+die "host1 search failed\n" if $@ || grep { !defined || !/^\d+$/ } @uids;
+if (!@uids) { eval { $c1->logout }; print 'BEFORE 01-Jan-1970'; exit 0; }
 
-my $h1 = $c1->parse_headers(\@uids, 'Message-Id') || {};
+my $h1 = fetch_headers($c1, \@uids);
 eval { $c1->logout };
 my %uid_mid = map { $_ => mid_of($h1->{$_}) } @uids;
 my %need = map { $_ => 1 } grep { $_ ne '' && !/[\x00-\x1f\x7f]/ } values %uid_mid;
-if (!%need) { eval { $c2->logout }; exit 0; }
+exit 0 unless %need;
+
+# Avoid leaving the destination connection idle during a slow source scan.
+my $c2 = imap($ENV{HOST2}, $ENV{PORT2}, $ENV{SSL2}, $ENV{USER2}, secret($ARGV[1]));
+my @check = map { $_->[1] } grep { $_->[0] =~ /(?:^|\s)\\(?:All|Archive|Trash|Junk)(?:\s|$)/i } list_folders($c2);
 
 my %seen;
 for my $box (@check) {
-    next unless $c2->examine($box);
+    last if keys(%seen) == keys(%need);
+    $c2->examine($box) or die "Destination EXAMINE failed\n";
     my @mids = grep { !$seen{$_} } sort keys %need;
     while (my @chunk = splice(@mids, 0, 10)) {
         my @terms = map { (my $e = $_) =~ s/([\\"])/\\$1/g; qq{HEADER Message-ID "$e"} } @chunk;
         my $q = pop @terms;
         $q = 'OR (' . pop(@terms) . ") ($q)" while @terms;
         my @hits = $c2->search($q);
-        if ($@) {
+        # Mail::IMAPClient returns (undef) on failure and () for a valid miss.
+        if (grep { !defined } @hits) {
             @hits = ();
             for my $m (@chunk) {
                 (my $e = $m) =~ s/([\\"])/\\$1/g;
                 my @one = $c2->search(qq{HEADER Message-ID "$e"});
-                push @hits, @one unless $@;
+                die "Destination SEARCH failed\n" if grep { !defined } @one;
+                push @hits, @one;
             }
         }
         next unless @hits;
-        my $h2 = $c2->parse_headers(\@hits, 'Message-Id') || {};
+        my $h2 = fetch_headers($c2, \@hits);
         for my $u (@hits) { my $m = mid_of($h2->{$u}); $seen{$m} = 1 if $need{$m}; }
     }
 }
